@@ -27,12 +27,18 @@ worked (done outside these sessions — the "awaiting `seedFlowD()` + a first re
 (one row per request, people, time per holder — see "CFO dashboard" below), the per-task assignment log
 (`ASSIGN_TASKS`) and the formula guard `sheetText_`.
 
+**29 Nov 2026 — on `/dev` (pushed on João's go), NOT seeded, NOT in prod (prod is still @51):** **Flows E / F** — Sponsored Products and Storage
+Fees, sampled by RING transaction (`FlowE.js`, see its section below; built 28 Nov). Next:
+`seedFlowE()` + `seedFlowF()` in the editor and a first real run before any promotion. Also in this batch, shared with
+Flow C: the NAV document of a statement is now its code with the leading `P` replaced by `I` (`flowCIsDoc_`).
+
 ## Stack
 - **Google Apps Script** (V8, synced with `clasp`). Server is split by concern: `Code.js` (enrichment
   engine), `Db.js` (data layer), `Config.js` (SCHEMA/PROP/ROLES), `Setup.js` (provisioning/seed),
   `Request.js`, `Assign.js` (assignment + status rollup), `Prepare.js` (preparer/My tasks),
   `Review.js` (review/audit/AI/export), `Gemini.js` (AI client), `Flows.js` (registry), `FlowA.js`,
-  `FlowB.js`, `FlowC.js`, `FlowD.js`, `AuditFolder.js` (the living audit folder), `Cache.js`, `Dashboard.js`.
+  `FlowB.js`, `FlowC.js`, `FlowD.js`, `FlowE.js` (flows E + F), `AuditFolder.js` (the living audit folder), `Cache.js`,
+  `Dashboard.js`.
   `Index.html` = single-file client UI; `appsscript.json` = manifest.
 - Data plane: **Google Sheets** (state), **Drive** (app-mediated evidence files, owned by the deployer),
   Gmail + time-driven triggers (notifications/reminders — not yet built). Internal users live in Jumia
@@ -76,7 +82,8 @@ sent to Gemini), attaches the module's `evidenceWorkbook` xlsx (one per request,
 its Evidence, and opens the sample at `pending_review`. `enrich()` refuses to run a `requiresReviewer` flow
 without a reviewer. System tasks are hidden from My tasks / Assign, cannot be returned by the reviewer or
 withdrawn, and an auditor return sends them back to the reviewer (`submitted`). `PER_TASK_SUBPOPS`
-(Config.js, mirrored as `PER_TASK_SUBS` in the client) = Cash & POS + Retail + Marketplace.
+(Config.js, mirrored as `PER_TASK_SUBS` in the client) = Cash & POS + Retail + Marketplace + the two COGS
+subpopulations + Sponsored Products + Storage Fees.
 
 ## Roles
 Administrator, Preparer, Reviewer, Auditor — assigned by email, restricted to `@jumia.com`.
@@ -296,7 +303,9 @@ Checks: *NAV invoice item VS SOI*; *Invoice header VS Invoice items*; *Invoice h
 **Marketplace**: hop 1 `ringcodes` (item → statement code, + PO/down payment for those few items — the text
 `notes` join lives HERE, not on the big query), then in parallel hop 2 `ring` (all transactions of those
 statements: MPL type via the insurance join, payout, balances) and `gl` (NAV `G_L Entries`, **all accounts** of
-`Document No_` = `'IS' + code.slice(2)`, source PURCHASES — 18314 is the reconciled one, the rest shows the
+`Document No_` = the statement code with its leading `P` replaced by `I` (`flowCIsDoc_`: `PS…` → `IS…`, fortnightly
+`PF…` → `IF…`, `PB…` → `IB…`; until 28 Nov 2026 it was `'IS' + code.slice(2)`, which is the same for `PS` but pointed
+`PF` / `PB` statements at a document that does not exist — verified on NAV), source PURCHASES — 18314 is the reconciled one, the rest shows the
 document nets to zero). Checks: *Item Price Credit (RING) VS SOI*; *RING transactions VS RING statement*;
 *NAV revenue VS RING revenue*. Tolerance `FLOWC_TOLERANCE = 5` (|diff| ≤ 5 → match; else variance — verdict
 `uncertain`, never reject). Then Flow A's
@@ -395,6 +404,66 @@ invoice and, for an adjustment, the vendor credit / debit note behind it. Module
   Open: two H1 Adidas Morocco samples where the team delivered an invoice NAV does not show on the receipt; preparer teams
   (one or per country) not decided. Deep detail in the **`flow-d-cogs` memory**.
 
+## Flows E / F — Sponsored Products and Storage Fees, by RING transaction (built 28 Nov 2026 — on `/dev` since 29 Nov, not seeded)
+Two revenue streams the sellers pay through their statement (João, 28 Nov 2026). Same audit work as Flow C's marketplace
+half, one step further down: the auditor hands us the **RING transaction** (legal entity + `Transaction_No`), so there is no
+SOI to resolve and no "Item Price Credit VS SOI" check. **One module, two registered flows**: `FlowE.js`,
+`RINGFEE_STREAMS` (`flowE` = Sponsored Products, `flowF` = Storage Fees — they differ only by name, subpopulation label and
+the transaction types their sample is expected to hold). A third stream of the same shape = one entry there + its seed + its
+subpopulation in `PER_TASK_SUBPOPS` / the client's `PER_TASK_SUBS`, `isRingFeeSub`, `CA_FIELDS` (+ `CA_FIELDS_EXPORT_`).
+- **Input**: company code + transaction number per line, either order (`EC_IC  T2608052307281-EZUX3`;
+  `ringFeeParseSample_`). A line with a number and **no company is refused** (dropping it would shrink the sample
+  silently); a line with neither is ignored. Key = company & number (`SampleKey`).
+- **Stage 1** = the sampled transactions (`RPT_TRANSACTIONS_SELLER`: type, Nav_Type, amount, seller, `notes`,
+  `Payout_Statement_Code` — the transaction carries its statement, so there is no `ringcodes` hop).
+  **The table has no index on `Transaction_No`** (its indexes lead with company + creation date): "company + period +
+  numbers" took **6 to 10 minutes** on the gateway in both shapes (Flow C's per-company tuples, Flow A's flat `IN`). A RING
+  number **starts with its creation day** (`T` + `yyMMdd`), so each sample is read from `[day − 2, day + 3)`
+  (`RINGFEE_DAYS_BEFORE` / `_AFTER`, `ringFeeTxnDay_`), one branch per company and day, inside the request period:
+  **20–30 s** for the same rows. Checked on 9.3 million transactions (3 weeks of 2026, 8 companies): every number has the
+  format, the day is never more than **1 day** off `Created_Date` (51 rows at 1 day). A number without a readable day falls
+  back to the whole period for its company (slow, never wrong). **Do not go back to the unbounded shapes.**
+- **`ring` + `gl`** = Flow C's own builders, text for text (`flowCQueryRing_`, `flowCQueryGl_`), run **in parallel** straight
+  after stage 1; the folds are Flow C's too (`flowCFoldRing_` / `flowCFoldGl_` take an optional line filter `pick`; without it
+  they keep touching Marketplace lines only). A fix to the statement / NAV logic there applies here. Their windows come from
+  the sampled transactions' dates (`ringFeeStatementRefs_` sets `ctx.data.codes` / `codeDates`). Measured (17 samples, six
+  jobs at once on the gateway): statements 270–290 s (6,802 and 2,897 rows), NAV 170–215 s (43 s when run alone) → expect *pending* then resume,
+  as on Flow C.
+- **Checks** (`ringFeeFinalize_`, Flow C's marketplace checks 2 and 3, same tolerance `FLOWC_TOLERANCE`): *RING transactions
+  VS RING statement*; *NAV revenue VS RING revenue* (18314 = the statement's REVENUES). **Both are at statement level** (all
+  transaction types of the statement). A statement that is still open has balances that do not add up yet and no NAV
+  document → `variance` / `missing` → verdict `uncertain` (never reject); re-run the request once it is closed.
+- **Tasks** (Routing, seeded by `seedFlowE()` / `seedFlowF()`; `reseedFlowERouting()` / `reseedFlowFRouting()`):
+  `recon_ring` (`recon=yes` → Reviewer role = the SYSTEM reconciliation), `statement_paid` (`paid=yes` → *Proof of payment*),
+  `statement_unpaid` (`paid=no` → *VC screenshot (Unpaid)*). **No MPL-advance split** (João: one task, PoP or VC
+  screenshot). Paid = `Paid_At_Date` filled, as Flow A — a statement with a negative balance, or a payout row without a
+  paid date, is "unpaid".
+- **Workbook** = Flow C's renderer (`flowCRecSheet_`): `REC - <stream>` (three sections: the sample with its amount read
+  from the statement extract, RING VS statement, RING VS NAV — every amount a live formula), `Methodology`
+  (`ringFeeMethodology_` — **edit it whenever a filter, window, join or check changes here or in the two Flow C builders**),
+  the divider, raw `Sample` / `RING` / `NAV`. `RING` and `NAV` always exist (a placeholder tab when nothing was extracted),
+  or the formulas would show `#REF!`. Column letters = the SELECT lists of `flowCQueryRing_` / `flowCQueryGl_`.
+- **IPE**: one more check, *Sample population* (`ipeChecks`): how many sampled transactions are of the stream
+  (`typeRule`: type starts with "Sponsored" / contains "Storage"). **Not a filter** — another type is reconciled the same
+  way and flagged.
+- **Screens**: cards and export `CA_RINGFEE` / `CA_RINGFEE_EXPORT_` (type, amount, date, statement, closing balance, paid
+  at, paid amount, payout method, provider, reference; seller as `short code :: name`); review / audit windows =
+  `renderFlowCTask` with `ringFeeFactsHtml` (`isReconSub` = Flow C or RING fee). The New-request form needs a reviewer
+  (`REVIEWER_FLOWS`). AI check of the preparer's document = the Flow-A-style per-document check, with stream facts in
+  `buildFacts_` (the evidence is about the **whole statement**, not the fee amount; paid-out amount given; no MPL type).
+- **Audit export**: own columns on "Samples & Tasks" (`exportHeaders` / `exportValues`: type, date, seller, statement,
+  closing balance, paid at, NAV document); the workbook goes once into `Reconciliation (system)/` with its methodology.
+- **Validated** on 17 real transactions of 5 Aug and 24 Nov 2026, 8 countries, through the gateway: 17 found; all 13 closed
+  statements — weekly `PS`, fortnightly `PF`, `PB` — match on both checks (largest difference 2.23); the four statements
+  still open on 28 Nov show variance / missing as expected. Offline end-to-end test `test_flowe.js` (110 checks, the real
+  CSVs; side-session notes), browser check of the four roles.
+- **Seen in NAV, not built**: the statement document posts each fee type to its own revenue account, net of VAT (e.g. a
+  statement holding only Sponsored Products: 18314 = +10,000, 30022 = −8,474.58, VAT 18622 = −1,525.42; storage-heavy
+  statements load 30023). A check "this stream's transactions on the statement = its NAV revenue account" would be
+  stream-specific, unlike check 2 — account mapping and VAT rates per country would have to be confirmed first.
+- **Possible speed-up, not built**: a statement code also carries its start date (`PS260803…`), so the `ring` / `gl` windows
+  could be bounded per statement instead of over the whole sample — that would change Flow C's live queries.
+
 ## Load times, CFO dashboard, access log (20 Oct 2026, Gonçalo)
 Measured on the Executions log (149 calls, 14–20 Oct): every call opened Config for the role, then Data, and read
 3–4 whole tabs; a screen cost 4–5 s server-side and the first open ~12.5 s. Now:
@@ -469,6 +538,8 @@ a formula there could read any cell of the Data sheet and be served back to them
 safe by their prefix. **Any new cell holding free text that the app does not prefix must go through `sheetText_`.**
 
 ## Roadmap / next
+- **Flows E / F** (Sponsored Products, Storage Fees), on `/dev` since 29 Nov 2026: `seedFlowE()` + `seedFlowF()` → first
+  real run on `/dev` (check the gateway timings and the workbook) → promote on João's go. Preparer teams not decided.
 - **Flow D** is live (two real requests by 23 Nov 2026). Next: the "NAV value entries" workbook (system extract), preparer teams.
 - **Flow C first real run**: `setup()` (adds `Requests.stages_json`) → `seedFlowC()` → run the H1 2026 sample on
   the `/dev` deployment → check the gateway timings + the workbook → then promote to prod.

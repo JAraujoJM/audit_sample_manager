@@ -23,7 +23,9 @@ function flowModule_(flowId) {
     flowA: flowA_,
     flowB: flowB_,  // Cash Anchor — two-stage (query 1 AIG_Nav_Jumia_Reconciliation → query 2 PAY_DWH)
     flowC: flowC_,  // Marketplace revenues / COGS by sales-order item — stage 1 RPT_SOI + N dependent queries (`stages`), system reconciliation tasks
-    flowD: flowD_   // COGS by NAV value entry — one openquery to live NAV; purchase invoice + credit / debit note tasks (`taskUnits`)
+    flowD: flowD_,  // COGS by NAV value entry — one openquery to live NAV; purchase invoice + credit / debit note tasks (`taskUnits`)
+    flowE: flowE_,  // Sponsored Products by RING transaction — FlowE.js: the statement + NAV reconciliation of Flow C, no SOI step
+    flowF: flowF_   // Storage Fees by RING transaction — same module as flowE (RINGFEE_STREAMS)
   };
   var builder = registry[String(flowId)];
   return builder ? builder() : null;

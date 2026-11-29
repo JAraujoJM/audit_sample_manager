@@ -643,6 +643,10 @@
     ['Receipt','receipt_no'],['PO','po'],['NAV document','doc_no'],['Vendor document no.','vendor_doc_no'],['Document date','doc_date'],['Charge','item_charge'],['Per unit','unit_amount']];
   // JumiaPay on delivery: the preparers track the evidence by the JumiaPay order (query 2's cod_order_nr).
   var CA_JPOD=[CA_JP[0], ['JPay Order','jp_order_nr']].concat(CA_JP.slice(1));
+  // Flows E / F (Sponsored Products, Storage Fees by RING transaction): the fee, then the statement that carries it and its payout.
+  var CA_RINGFEE=[['Transaction type','txn_type'],['Amount','amount'],['Transaction date','created_date'],['Statement','statement_code'],
+    ['Closing balance','closing_balance'],['Paid at','paid_at'],['Paid amount','paid_amount'],['Payout method','payout_method'],
+    ['Source provider','source_provider'],['Payment reference','payment_ref']];
   var CA_FIELDS={
     'Prepaid - Voucher':[['Order','order_nr'],['Amount','amount']],
     'Prepaid - JumiaPay':CA_JP, 'Postpaid - JumiaPay on delivery':CA_JPOD, 'Postpaid - Cash - 3PL via JPay':CA_JP,
@@ -652,14 +656,22 @@
     // Customer + invoice total = NAV "Posted Sales Invoices" — what the "Sales invoice" PDF must show.
     'Retail':[['Package no','package_number'],['BOB item','bob_soi'],['SKU','sku'],['Unit price','amount'],['Delivered','delivered_date'],['Customer','inv_customer'],['Invoice total','inv_total']],
     'Marketplace':[['Package no','package_number'],['SKU','sku'],['Unit price','amount'],['Statement','statement_code'],['Closing balance','closing_balance'],['Paid at','paid_at'],['Payout method','payout_method'],['Source provider','source_provider'],['Payment reference','payment_ref'],['MPL type','mpl_type'],['PO','po']],
-    'COGS - Original cost':CA_COGS, 'COGS - Adjustment':CA_COGS
+    'COGS - Original cost':CA_COGS, 'COGS - Adjustment':CA_COGS,
+    'Sponsored Products':CA_RINGFEE, 'Storage Fees':CA_RINGFEE
   };
   // Flows whose sample box takes two columns (ID_COMPANY + sales-order item).
   var TWO_COL_FLOWS=['flowB','flowC'];
+  // Flows sampled by RING transaction (company + Transaction_No), and flows whose reconciliation
+  // task goes to the request's reviewer (the server refuses them without one: requiresReviewer).
+  var RING_TXN_FLOWS=['flowE','flowF'];
+  var REVIEWER_FLOWS=['flowC','flowE','flowF'];
   // Samples reviewed / audited one task at a time (mirrors PER_TASK_SUBPOPS in Config.js).
-  var PER_TASK_SUBS=['Postpaid - Cash & POS','Retail','Marketplace','COGS - Original cost','COGS - Adjustment'];
+  var PER_TASK_SUBS=['Postpaid - Cash & POS','Retail','Marketplace','COGS - Original cost','COGS - Adjustment','Sponsored Products','Storage Fees'];
   function isPerTaskSub(s){ return PER_TASK_SUBS.indexOf(String(s||''))!==-1; }
   function isFlowCSub(s){ return s==='Retail' || s==='Marketplace'; }
+  function isRingFeeSub(s){ return s==='Sponsored Products' || s==='Storage Fees'; }
+  // A sample that carries an app reconciliation next to its preparer task(s): same task windows.
+  function isReconSub(s){ return isFlowCSub(s) || isRingFeeSub(s); }
   function isCogsSub(s){ return s==='COGS - Original cost' || s==='COGS - Adjustment'; }
   // Why a COGS purchase-invoice task has no document in NAV (the task's `pending` code).
   function cogsPendingText(p){ return p==='no_receipt' ? 'NAV shows no purchase receipt behind this entry' : 'NAV shows no purchase invoice on this receipt yet'; }
@@ -673,7 +685,7 @@
     return CA_ALT[key] ? caVal(CA_ALT[key], line, detail, unit) : '';
   }
   // Keys rendered as numbers; everything else is text ('—' when empty).
-  var CA_NUM_KEYS={amount:1, inv_total:1, unit_amount:1, doc_amount:1};
+  var CA_NUM_KEYS={amount:1, inv_total:1, unit_amount:1, doc_amount:1, paid_amount:1, closing_balance:1};
   // Fields left out of a card when empty (they only apply to some tasks of the subpopulation).
   var CA_OPTIONAL={item_charge:1, unit_amount:1, item_desc:1};
   function caFmt(key, v){ return CA_NUM_KEYS[key] ? fmtNum(v) : esc(v||'—'); }
@@ -690,6 +702,7 @@
     if(/JumiaPay|3PL/.test(subpop||'')){ var g=[detail.jp_gateway,detail.jp_provider].filter(Boolean).join(' · '); return g||'—'; }
     if(subpop==='Postpaid - Cash & POS'){ var p=[unit.payment_no, unit.bank_account].filter(Boolean).join(' · '); return p||'—'; }
     if(isFlowCSub(subpop)){ var q=[detail.package_number, detail.statement].filter(Boolean).join(' · '); return q||'—'; }
+    if(isRingFeeSub(subpop)){ var rf=[detail.txn_type, detail.vendor_short_code].filter(Boolean).join(' · '); return rf||'—'; }
     if(isCogsSub(subpop)){ var c=[unit.doc_no||(unit.pending?'not in NAV yet':''), unit.vendor||''].filter(Boolean).join(' · '); return c||'—'; }
     return '—';
   }
@@ -951,6 +964,10 @@
       $('docsLabel').textContent = 'Sample — company + NAV value entry no. (one per line)';
       $('docs').placeholder = 'Paste two columns per line: company code and value entry number\n(either order, separated by a tab, comma or space)\n\nEC_MA   14356476\nJM_EG   69732608';
     }
+    if(f && RING_TXN_FLOWS.indexOf(f.flow_id)!==-1){
+      $('docsLabel').textContent = 'Sample — company + RING transaction no. (one per line)';
+      $('docs').placeholder = 'Paste two columns per line: company code and RING transaction number\n(either order, separated by a tab, comma or space)\n\nEC_IC   T2608052307281-EZUX3\nJM_EG   T2608052307291-ZKIKS';
+    }
   }
 
   /* ---- modal plumbing ---- */
@@ -1029,7 +1046,7 @@
     if(!flowId){ setStatus('Choose a flow.','warn'); return; }
     if(!periodName){ setStatus('Choose a period.','warn'); return; }
     if(!auditor){ setStatus('Enter auditor email(s).','warn'); return; }
-    if(flowId==='flowC' && !reviewer){ setStatus('This flow needs a reviewer — the reconciliation task is assigned to them.','warn'); return; }
+    if(REVIEWER_FLOWS.indexOf(flowId)!==-1 && !reviewer){ setStatus('This flow needs a reviewer — the reconciliation task is assigned to them.','warn'); return; }
     $('run').disabled=true; clearStatus(); startLoader();
     RUN().withSuccessHandler(handleEnrich)
       .withFailureHandler(function(e){ stopLoader(); $('run').disabled=false; setStatus('Error: '+e.message,'warn'); })
@@ -1391,7 +1408,8 @@
     // MPL-advance tasks (contract / down-payment) keep the shared spec untouched.
     var regularMpl = t.subpopulation==='Marketplace' && /regular/i.test(String(t.mpl_type||''));
     var ven = t.vendor||'';
-    if(regularMpl){ var sc=caVal('vendor_short_code', t, t.detail, t.unit); ven=[sc, ven].filter(Boolean).join(' :: '); }
+    // Same header for the seller of a RING fee sample (Sponsored Products, Storage Fees).
+    if(regularMpl || isRingFeeSub(t.subpopulation)){ var sc=caVal('vendor_short_code', t, t.detail, t.unit); ven=[sc, ven].filter(Boolean).join(' :: '); }
     var facts;
     if(t.subpopulation && CA_FIELDS[t.subpopulation]){
       // Lead with the company (country code) — the preparer needs it to know which
@@ -1418,7 +1436,7 @@
     }
     var eviLine = esc(t.evidence_type)+(t.optional?' · optional':'')
       +(t.due_date?' · due '+esc(t.due_date):'')
-      +(t.subpopulation?' · '+esc(t.subpopulation):'')+' · '+esc(t.request_title);
+      +((t.subpopulation && t.subpopulation!==t.request_title)?' · '+esc(t.subpopulation):'')+' · '+esc(t.request_title);
     return '<div class="task-card">'
       +'<div class="task-head"><span class="doc">'+esc(t.document_no)+'</span><span class="ven">'+esc(ven)+'</span>'
         +'<span class="grow"></span>'+statusPill(t.status)+'</div>'
@@ -1774,7 +1792,7 @@
          : miss ? '<span class="pill red">missing data</span>' : '<span class="pill amber">'+(cs.length-m)+' variance</span>';
   }
   function openSubtaskTable(stage, line){
-    var cfg=SUBTASK_CFG[stage], flowC=isFlowCSub(line.subpopulation), cogs=isCogsSub(line.subpopulation);
+    var cfg=SUBTASK_CFG[stage], ringFee=isRingFeeSub(line.subpopulation), flowC=isReconSub(line.subpopulation), cogs=isCogsSub(line.subpopulation);
     $('taskModalTitle').textContent=(stage==='audit'?'Audit':'Review')+' · '+line.document_no+((flowC||cogs)?' · tasks':' · payments');
     var asgs=line.assignments||[];
     var rows=asgs.map(function(a,idx){
@@ -1801,6 +1819,9 @@
     var facts = cogs
       ? fact('Value entry','<span class="mono">'+esc(line.document_no)+'</span>')+fact('Company', esc(line.company||'—'))
         +fact('Subpopulation', esc(line.subpopulation))+fact('Cost amount', fmtNum(line.amount))+fact('Vendor', esc(line.vendor||'—'))+fact('Tasks', String(asgs.length))
+      : ringFee
+      ? fact('RING transaction','<span class="mono">'+esc(line.document_no)+'</span>')+fact('Company', esc(line.company||'—'))
+        +fact('Stream', esc(line.subpopulation))+fact('Amount', fmtNum(line.amount))+fact('Seller', esc(line.vendor||'—'))+fact('Tasks', String(asgs.length))
       : flowC
       ? fact('Sales order item','<span class="mono">'+esc(line.document_no)+'</span>')+fact('Company', esc(line.company||'—'))
         +fact('Subpopulation', esc(line.subpopulation))+fact('Unit price', fmtNum(line.amount))+fact('Tasks', String(asgs.length))
@@ -1876,6 +1897,20 @@
       +(u.item_charge?fact('Charge', esc(u.item_charge))+fact('Per unit', fmtNum(u.unit_amount)):'')
       +'</div>'+lines;
   }
+  // Flows E / F (Sponsored Products, Storage Fees): the sampled RING transaction, then its statement and payout.
+  function ringFeeFactsHtml(line){
+    var d=line.detail||{}, mono=function(v){ return '<span class="mono">'+esc(v||'—')+'</span>'; };
+    return '<div class="facts">'
+      +fact('RING transaction', mono(line.document_no))+fact('Company', esc(line.company||'—'))
+      +fact('Stream', esc(line.subpopulation))+fact('Transaction type', esc(d.txn_type||'—'))
+      +fact('Amount', fmtNum(line.amount))+fact('Transaction date', esc(d.created_date||'—'))
+      +fact('Seller', esc([d.vendor_short_code, line.vendor].filter(Boolean).join(' :: ')||'—'))
+      +(d.sku?fact('SKU', mono(d.sku)):'')
+      +fact('Statement', mono(line.statement_code))+fact('Closing balance', fmtNum(line.closing_balance))
+      +fact('Paid at', esc(line.paid_at||'—'))+fact('Paid amount', fmtNum(d.paid_amount))
+      +fact('NAV document', mono(d.nav_doc))
+      +'</div>'+(d.txn_notes?'<div class="muted" style="font-size:12px;margin-top:6px">'+esc(d.txn_notes)+'</div>':'');
+  }
   function renderFlowCTask(stage, line, a){
     var cfg=SUBTASK_CFG[stage], u=a.unit||{}, sys=u.kind==='system', d=line.detail||{};
     var canAct=String(a.status).toLowerCase()===cfg.actNeeded;
@@ -1893,6 +1928,7 @@
       +'</div>';
     var cogs=isCogsSub(line.subpopulation);
     if(cogs) facts=cogsFactsHtml(line, a);
+    if(isRingFeeSub(line.subpopulation)) facts=ringFeeFactsHtml(line);
     var held = !!a.files_hidden;                         // audit: the reviewer has not approved it yet
     var back = stage==='review' && !!a.from_auditor;     // review: the auditor sent it back
     var noDoc = cogs && !a.files.length && u.pending && !held;   // submitted with a comment only: the invoice is not in NAV yet
@@ -1922,7 +1958,7 @@
       +prepNote+noteLine+actions+'</div>';
   }
   function renderSubtaskReview(stage, line, a){
-    if(isFlowCSub(line.subpopulation) || isCogsSub(line.subpopulation)) return renderFlowCTask(stage, line, a);
+    if(isReconSub(line.subpopulation) || isCogsSub(line.subpopulation)) return renderFlowCTask(stage, line, a);
     var cfg=SUBTASK_CFG[stage], u=a.unit||{};
     var canAct=String(a.status).toLowerCase()===cfg.actNeeded;   // task-level: independent of siblings
     var facts='<div class="facts">'
@@ -1983,7 +2019,7 @@
     if(needNote && !note){ toast('Please add a note explaining what to fix.','warn'); return; }
     if(!needNote && card.dataset.back==='1' && !note){ toast('The auditor returned this task: add a note answering them before you send it back.','warn'); if(noteEl) noteEl.focus(); return; }
     var ln0=((stageState[stage].detail||{}).lines||[]).filter(function(l){ return String(l.line_id)===String(lineId); })[0];
-    var noun=(ln0 && isCogsSub(ln0.subpopulation)) ? 'Task' : 'Payment';
+    var noun=(ln0 && (isCogsSub(ln0.subpopulation) || isRingFeeSub(ln0.subpopulation))) ? 'Task' : 'Payment';
     var okMsg = needNote ? noun+(stage==='audit'?' returned to reviewer':' returned to preparer') : (stage==='audit'?noun+' closed':noun+' reviewed');
     var busy  = needNote ? 'Returning' : (stage==='audit'?'Closing':'Submitting');
     var sibs=card.querySelectorAll('.subtask-primary, .subtask-return');

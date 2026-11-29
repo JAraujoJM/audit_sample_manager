@@ -452,7 +452,7 @@ function buildFacts_(line, detail, sub) {
     if (line.amount != null && line.amount !== '') f.push('Amount: ' + line.amount);
     return f.join('\n');
   }
-  return [
+  var std = [
     'Seller / vendor: ' + (line.vendor || '—'),
     'Document / transaction no.: ' + (line.document_no || '—'),
     'Statement number: ' + (line.statement_code || '—'),
@@ -460,7 +460,18 @@ function buildFacts_(line, detail, sub) {
     'Statement balance: ' + (line.closing_balance != null && line.closing_balance !== '' ? line.closing_balance : '—'),
     'Paid-at date: ' + (String(line.paid_at || '').slice(0, 10) || '(not recorded as paid)'),
     'MPL type: ' + (/advance/i.test(String(line.mpl_type)) ? 'MPL advance' : 'Regular')
-  ].join('\n');
+  ];
+  // RING fee streams (Sponsored Products, Storage Fees — FlowE.js): the sampled transaction is a fee
+  // charged to the seller ON the statement, so the payment evidence shows the statement's payout,
+  // never the fee amount. The MPL type does not apply.
+  if (isRingFeeSub_(line.subpopulation)) {
+    std.pop();
+    if (detail.vendor_short_code) std[0] += ' (seller code ' + detail.vendor_short_code + ')';
+    std.push('Transaction type: ' + (detail.txn_type || '—') + ' — a fee charged to the seller and deducted on the statement above. ' +
+             'The payment evidence is about the WHOLE statement: do not expect the fee amount on it');
+    if (detail.paid_amount != null && detail.paid_amount !== '') std.push('Amount paid out to the seller for the statement: ' + detail.paid_amount);
+  }
+  return std.join('\n');
 }
 
 /** Generic per-document assessment (Flow A + non-voucher Cash Anchor subpopulations). */

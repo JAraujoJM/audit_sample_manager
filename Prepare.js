@@ -67,6 +67,10 @@ var CA_COGS_EXPORT_ = [['Posted', 'entry_date'], ['Sales document', 'sales_doc']
 // Flow A card (and any type without a spec of its own).
 var CA_FLOWA_EXPORT_ = [['Statement no.', 'statement_code'], ['Statement amount', 'statement_amount'], ['Paid at', 'paid_at']];
 var CA_JPOD_EXPORT_ = [CA_JP_EXPORT_[0], ['JPay Order', 'jp_order_nr']].concat(CA_JP_EXPORT_.slice(1));
+// Flows E / F (Sponsored Products, Storage Fees by RING transaction): the fee, then the statement that carries it and its payout.
+var CA_RINGFEE_EXPORT_ = [['Transaction type', 'txn_type'], ['Amount', 'amount'], ['Transaction date', 'created_date'], ['Statement', 'statement_code'],
+  ['Closing balance', 'closing_balance'], ['Paid at', 'paid_at'], ['Paid amount', 'paid_amount'], ['Payout method', 'payout_method'],
+  ['Source provider', 'source_provider'], ['Payment reference', 'payment_ref']];
 var CA_FIELDS_EXPORT_ = {
   'Prepaid - Voucher': [['Order', 'order_nr'], ['Amount', 'amount']],
   'Prepaid - JumiaPay': CA_JP_EXPORT_, 'Postpaid - JumiaPay on delivery': CA_JPOD_EXPORT_, 'Postpaid - Cash - 3PL via JPay': CA_JP_EXPORT_,
@@ -76,7 +80,8 @@ var CA_FIELDS_EXPORT_ = {
   'Retail': [['Package no', 'package_number'], ['BOB item', 'bob_soi'], ['SKU', 'sku'], ['Unit price', 'amount'], ['Delivered', 'delivered_date'], ['Customer', 'inv_customer'], ['Invoice total', 'inv_total']],
   'Marketplace': [['Package no', 'package_number'], ['SKU', 'sku'], ['Unit price', 'amount'], ['Statement', 'statement_code'], ['Closing balance', 'closing_balance'], ['Paid at', 'paid_at'], ['Payout method', 'payout_method'], ['Source provider', 'source_provider'], ['Payment reference', 'payment_ref'], ['MPL type', 'mpl_type'], ['PO', 'po']],
   // Flow D (COGS by NAV value entry) — same fields as the card.
-  'COGS - Original cost': CA_COGS_EXPORT_, 'COGS - Adjustment': CA_COGS_EXPORT_
+  'COGS - Original cost': CA_COGS_EXPORT_, 'COGS - Adjustment': CA_COGS_EXPORT_,
+  'Sponsored Products': CA_RINGFEE_EXPORT_, 'Storage Fees': CA_RINGFEE_EXPORT_
 };
 // Value resolves per-payment unit → line detail → the task row, same order as caVal; a key
 // with a stand-in (the client's CA_ALT) falls back to it when empty.
@@ -90,15 +95,16 @@ function caValExport_(key, t) {
 }
 // Keys written as numbers (the client's CA_NUM_KEYS + the two balances) and fields a card
 // leaves out when empty (the client's CA_OPTIONAL) — such a column only exists when a task fills it.
-var CA_NUM_EXPORT_ = { amount: 1, inv_total: 1, unit_amount: 1, doc_amount: 1, statement_amount: 1, closing_balance: 1 };
+var CA_NUM_EXPORT_ = { amount: 1, inv_total: 1, unit_amount: 1, doc_amount: 1, statement_amount: 1, closing_balance: 1, paid_amount: 1 };
 var CA_OPTIONAL_EXPORT_ = { item_charge: 1, unit_amount: 1, item_desc: 1 };
 var CA_WIDE_EXPORT_ = { 'Description': 1, 'Purchase trace': 1, 'Adjustment explained by': 1, 'Other notes on the receipt': 1, 'Document status': 1 };
 
 function isRegularMpl_(t) { return t.subpopulation === 'Marketplace' && /regular/i.test(String(t.mpl_type || '')); }
 
-// The card's header vendor: a Regular-MPL seller leads with its RING short code.
+// The card's header vendor: a Regular-MPL seller — and the seller of a RING fee sample
+// (Sponsored Products, Storage Fees) — leads with its RING short code.
 function cardVendorExport_(t) {
-  if (!isRegularMpl_(t)) return t.vendor || '';
+  if (!isRegularMpl_(t) && !isRingFeeSub_(t.subpopulation)) return t.vendor || '';
   return [caValExport_('vendor_short_code', t), t.vendor || ''].filter(String).join(' :: ');
 }
 

@@ -524,8 +524,17 @@ function flowCQueryGl_(refs, p, ctx) {
 "   AND " + flowCTuples_(isRefs, 'g.[id_company]', 'g.[Document No_]', 'isdoc', false)
   ].join('\n');
 }
-/** PS260119EG141H7 → IS260119EG141H7 (the NAV document swaps the 'PS' prefix for 'IS'). */
-function flowCIsDoc_(code) { code = String(code || '').trim(); return code.length > 2 ? 'IS' + code.slice(2) : code; }
+/** The NAV document of a statement: its code with the leading 'P' replaced by 'I' —
+ *  PS260119EG141H7 → IS260119EG141H7 (weekly), PF260801UG133G6 → IF260801UG133G6 (fortnightly),
+ *  PB260805GH68EH0 → IB260805GH68EH0. Until 28 Nov 2026 the rule was "'IS' + the code without
+ *  its first two characters": the same for PS statements, but it pointed PF / PB statements at an
+ *  IS document that does not exist (seen on the gateway: NAV revenue "missing" for both). A code
+ *  that does not start with P keeps the old rule. */
+function flowCIsDoc_(code) {
+  code = String(code || '').trim();
+  if (code.length <= 2) return code;
+  return /^P/i.test(code) ? 'I' + code.slice(1) : 'IS' + code.slice(2);
+}
 
 function flowCFoldRingCodes_(csv, cell, mapped, ctx) {
   var bySoi = {}, minD = '', maxD = '';
@@ -557,7 +566,11 @@ function flowCFoldRingCodes_(csv, cell, mapped, ctx) {
   });
   ctx.data.codes = out;
 }
-function flowCFoldRing_(csv, cell, mapped, ctx) {
+/** Lines these two statement folds apply to. Flow C: its Marketplace lines. A flow whose every
+ *  line sits on a RING statement (FlowE.js) passes its own `pick`. */
+function flowCIsMplLine_(m) { return m.subpopulation === 'Marketplace'; }
+function flowCFoldRing_(csv, cell, mapped, ctx, pick) {
+  pick = pick || flowCIsMplLine_;
   var st = {};        // company|code → aggregate
   // Defensive: a RING transaction appears once. Should a side join ever fan out again, drop
   // the repeats here so neither the checks nor the workbook's SUMIFS double-count.
@@ -583,7 +596,7 @@ function flowCFoldRing_(csv, cell, mapped, ctx) {
   ctx.data.ringRows = unique;
   ctx.data.ringDupsDropped = dropped;
   mapped.forEach(function (mr) {
-    if (!mr.found || mr.mapped.subpopulation !== 'Marketplace' || !mr.mapped.statement) return;
+    if (!mr.found || !pick(mr.mapped) || !mr.mapped.statement) return;
     var m = mr.mapped, a = st[flowCUp_(m.company) + '|' + String(m.statement).trim()];
     if (!a) return;
     m.stmt_liabilities = a.byNav['LIABILITIES'] || 0; m.stmt_revenues = a.byNav['REVENUES'] || 0;
@@ -597,7 +610,8 @@ function flowCFoldRing_(csv, cell, mapped, ctx) {
     m.facts.paid = m.paid_at ? 'yes' : 'no';
   });
 }
-function flowCFoldGl_(csv, cell, mapped, ctx) {
+function flowCFoldGl_(csv, cell, mapped, ctx, pick) {
+  pick = pick || flowCIsMplLine_;
   var g = {};
   for (var r = 1; r < csv.length; r++) {
     var row = csv[r]; if (!row || row.length < 2) continue;
@@ -609,7 +623,7 @@ function flowCFoldGl_(csv, cell, mapped, ctx) {
   }
   ctx.data.glRows = csv;
   mapped.forEach(function (mr) {
-    if (!mr.found || mr.mapped.subpopulation !== 'Marketplace' || !mr.mapped.statement) return;
+    if (!mr.found || !pick(mr.mapped) || !mr.mapped.statement) return;
     var m = mr.mapped, doc = flowCIsDoc_(m.statement), a = g[flowCUp_(m.company) + '|' + flowCUp_(doc)];
     m.nav_doc = doc;
     if (!a) return;
@@ -858,14 +872,14 @@ function flowCMethodology_(sources) {
     ['Marketplace', 'Statement balances: one RPT_SELLER_STATEMENTS_PAYOUT row per statement (the latest End_Date).', 'ring', 'ROW_NUMBER() = 1'],
     ['Marketplace', 'Transaction de-duplication: a transaction (company & Transaction_No) that appears more than once in the extract is kept once in the RING tab; the tab footnote states how many rows were removed. The CSV in Extraction/ is never modified.', 'ring', 'company & Transaction_No'],
     ['Marketplace', 'Statement transactions are summed by Nav_Type: LIABILITIES and REVENUES (any other Nav_Type is summed separately).', 'ring', 'Nav_Type'],
-    ['Marketplace', 'NAV document = IS followed by the statement code without its first two characters (PS260119EG141H7 becomes IS260119EG141H7). G_L Entries with Source Code PURCHASES, all accounts. Posting window = earliest ringcodes Created_Date minus 1 month, to the latest plus 3 months.', 'gl', 'Source Code = PURCHASES; window minus 1 / plus 3 months'],
+    ['Marketplace', 'NAV document = the statement code with its first letter P replaced by I (PS260119EG141H7 becomes IS260119EG141H7; a fortnightly PF statement becomes IF, a PB statement IB). G_L Entries with Source Code PURCHASES, all accounts. Posting window = earliest ringcodes Created_Date minus 1 month, to the latest plus 3 months.', 'gl', 'Source Code = PURCHASES; window minus 1 / plus 3 months'],
     ['Marketplace', 'Account ' + NAV + ' carries the marketplace revenue of the statement and is the reconciled figure. All other accounts of the document are shown so the document can be seen to net to zero.', 'gl', NAV],
     ['Checks - Retail', 'Check 1 = NAV invoice line incl. VAT less unit price. Check 2 = invoice header incl. VAT less the sum of its lines. Check 3 = G/L receivables (' + AR + ') less invoice header incl. VAT. Check 4 (workbook only) = total of all G/L lines of the document.', 'REC - Retail', ''],
     ['Checks - Marketplace', 'Check 1 = Item Price Credit less unit price. Check 2 = (closing balance less opening balance) less (LIABILITIES + REVENUES); the app\'s own check also includes any other Nav_Type. Check 3 = NAV ' + NAV + ' plus RING REVENUES (opposite signs, so 0 when they agree). Check 4 (workbook only) = total of all G/L lines of the document.', 'REC - MPL', ''],
     ['Checks', 'Tolerance: an absolute difference of ' + T + ' or less (currency units of the entity) is a match; above it is a variance for the reviewer to assess. A missing figure is reported as missing. The app never rejects a sample automatically.', 'All checks', String(T)],
     ['Checks', 'The app rounds its aggregates to 2 decimals. The workbook shows figures without decimals through the number format only; the cells keep full precision.', 'All checks', ''],
     ['Workbook', 'Raw tabs hold the CSV rows as returned (same columns, same order) with these presentation changes only: text that looks like a number and is shorter than 16 characters is written as a number; columns whose header contains "date" are formatted yyyy-mm-dd; the RING de-duplication and the Selected? column described above.', 'All raw tabs', ''],
-    ['Workbook', 'REC tabs: identifiers are values, every amount is a formula. ID_COMPANY, COD_OMS_SALES_ORDER_ITEM, COD_BOB_SALES_ORDER_ITEM, COD_SKU and PACKAGE_NUMBER come from RPT_SOI (query1); Payout_Statement_Code from ringcodes; NAV document from the IS rule; Invoice No_ = PACKAGE_NUMBER.', 'REC tabs', ''],
+    ['Workbook', 'REC tabs: identifiers are values, every amount is a formula. ID_COMPANY, COD_OMS_SALES_ORDER_ITEM, COD_BOB_SALES_ORDER_ITEM, COD_SKU and PACKAGE_NUMBER come from RPT_SOI (query1); Payout_Statement_Code from ringcodes; NAV document from the rule above (P replaced by I); Invoice No_ = PACKAGE_NUMBER.', 'REC tabs', ''],
     ['Task routing', 'Not part of the workbook. Marketplace: MPL advance requires the consignment contract and the down-payment proof; Regular and paid requires the proof of payment; Regular and unpaid requires a Vendor Center screenshot showing Unpaid. Retail: reconciliation only.', 'Samples & Tasks', '']
   ];
   var rows = [['#', 'Area', 'Rule / transformation not visible in the formulas', 'Extraction', 'Parameter']];

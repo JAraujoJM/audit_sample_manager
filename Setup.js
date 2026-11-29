@@ -361,6 +361,70 @@ function reseedFlowDRouting() {
   return getRouting('flowD');
 }
 
+/* ==================== Flows E / F — Sponsored Products, Storage Fees (by RING transaction) ==================== */
+/**
+ * Admin-run, one per stream: a Flows row, its Periods and its Routing. Idempotent (does nothing
+ * if the Flows row exists). No schema change: setup() is not needed. Existing requests are
+ * untouched. The period is the Created_Date window of the sampled transactions.
+ */
+function seedFlowE() { return seedRingFeeFlow_('flowE'); }   // Sponsored Products
+function seedFlowF() { return seedRingFeeFlow_('flowF'); }   // Storage Fees
+function seedRingFeeFlow_(flowId) {
+  requireRole_([ROLES.ADMIN]);
+  var S = RINGFEE_STREAMS[flowId];
+  if (!S) throw new Error('Unknown RING fee stream: ' + flowId);
+  var cfg = configSs_();
+  if (getFlows().some(function (f) { return String(f.flow_id) === flowId; })) {
+    Logger.log(S.name + ' (' + flowId + ') already seeded.');
+    return { seeded: false };
+  }
+  appendObject_(cfg, 'Flows', {
+    flow_id: flowId, name: S.name,
+    database: 'AIG_Nav_Jumia_Reconciliation', query_mode: '',
+    sample_key: 'SampleKey', dedup_keys: 'ID_Company+Transaction_No', active: true
+  });
+  [['H1 2026 (Jan–Jun)', '2026-01-01', '2026-07-01'],
+   ['Q3 2026 (Jul–Sep)', '2026-07-01', '2026-10-01'],
+   ['Q4 2026 (Oct–Dec)', '2026-10-01', '2027-01-01'],
+   ['FY 2026',           '2026-01-01', '2027-01-01']].forEach(function (q) {
+    appendObject_(cfg, 'Periods', { flow_id: flowId, name: q[0], start_date: q[1], end_date: q[2], active: true });
+  });
+  seedRingFeeRouting_(cfg, flowId);
+  logActivity('FLOW_SEED', 'flow', flowId, 'Seeded ' + S.name + ' (Flows + Periods + Routing)');
+  return { seeded: true };
+}
+
+/**
+ * Routing of a RING fee stream. `responsible` = the Reviewer ROLE marks the SYSTEM task (the
+ * app's reconciliation, see persistRun_); the preparer's single task depends on whether the
+ * statement is paid. Rule names = the FlowE.js constants.
+ */
+function seedRingFeeRouting_(cfg, flowId) {
+  function row(rule, match, evidence, resp) {
+    appendObject_(cfg, 'Routing', { flow_id: flowId, rule_name: rule, match: match, required_evidence: evidence,
+      documents: '', responsible: resp, optional: '', active: true });
+  }
+  row(RINGFEE_RECON_RULE,  'recon=yes', RINGFEE_RECON,            ROLES.REVIEWER);
+  row(RINGFEE_PAID_RULE,   'paid=yes',  'Proof of payment',       ROLES.PREPARER);
+  row(RINGFEE_UNPAID_RULE, 'paid=no',   'VC screenshot (Unpaid)', ROLES.PREPARER);
+}
+
+/** Admin-run: rewrite one stream's routing to the set above (other flows preserved). */
+function reseedFlowERouting() { return reseedRingFeeRouting_('flowE'); }
+function reseedFlowFRouting() { return reseedRingFeeRouting_('flowF'); }
+function reseedRingFeeRouting_(flowId) {
+  requireRole_([ROLES.ADMIN]);
+  if (!RINGFEE_STREAMS[flowId]) throw new Error('Unknown RING fee stream: ' + flowId);
+  var cfg = configSs_();
+  var sh = cfg.getSheetByName('Routing');
+  var kept = readObjects_(cfg, 'Routing').filter(function (r) { return String(r.flow_id) !== flowId; });
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).clearContent();
+  kept.forEach(function (r) { appendObject_(cfg, 'Routing', r); });
+  seedRingFeeRouting_(cfg, flowId);
+  logActivity('ROUTING_RESEED', 'flow', flowId, 'Reseeded ' + RINGFEE_STREAMS[flowId].name + ' routing');
+  return getRouting(flowId);
+}
+
 /**
  * Admin-run: rewrite Cash Anchor routing to the set above. OVERWRITES the existing
  * flowB rows (other flows preserved). Run once after updating the evidence rules (and
