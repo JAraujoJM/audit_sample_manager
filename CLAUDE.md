@@ -27,10 +27,10 @@ worked (done outside these sessions — the "awaiting `seedFlowD()` + a first re
 (one row per request, people, time per holder — see "CFO dashboard" below), the per-task assignment log
 (`ASSIGN_TASKS`) and the formula guard `sheetText_`.
 
-**29 Nov 2026 — on `/dev` (pushed on João's go), NOT seeded, NOT in prod (prod is still @51):** **Flows E / F** — Sponsored Products and Storage
-Fees, sampled by RING transaction (`FlowE.js`, see its section below; built 28 Nov). Next:
-`seedFlowE()` + `seedFlowF()` in the editor and a first real run before any promotion. Also in this batch, shared with
-Flow C: the NAV document of a statement is now its code with the leading `P` replaced by `I` (`flowCIsDoc_`).
+**29 Nov 2026 — prod = @52 (promoted on João's go, commit `e5e7bf7`), seeded by João:** **Flows E / F** — Sponsored Products and Storage
+Fees, sampled by RING transaction (`FlowE.js`, see its section below; built 28 Nov). Promoted **without a run on `/dev`**
+at João's choice — the first real request in production is the live test (workbook in real Sheets, end-to-end timing).
+Also in this batch, shared with Flow C: the NAV document of a statement is now its code with the leading `P` replaced by `I` (`flowCIsDoc_`).
 
 ## Stack
 - **Google Apps Script** (V8, synced with `clasp`). Server is split by concern: `Code.js` (enrichment
@@ -404,7 +404,7 @@ invoice and, for an adjustment, the vendor credit / debit note behind it. Module
   Open: two H1 Adidas Morocco samples where the team delivered an invoice NAV does not show on the receipt; preparer teams
   (one or per country) not decided. Deep detail in the **`flow-d-cogs` memory**.
 
-## Flows E / F — Sponsored Products and Storage Fees, by RING transaction (built 28 Nov 2026 — on `/dev` since 29 Nov, not seeded)
+## Flows E / F — Sponsored Products and Storage Fees, by RING transaction (built 28 Nov 2026 — in prod @52 and seeded since 29 Nov, no real run yet)
 Two revenue streams the sellers pay through their statement (João, 28 Nov 2026). Same audit work as Flow C's marketplace
 half, one step further down: the auditor hands us the **RING transaction** (legal entity + `Transaction_No`), so there is no
 SOI to resolve and no "Item Price Credit VS SOI" check. **One module, two registered flows**: `FlowE.js`,
@@ -538,8 +538,8 @@ a formula there could read any cell of the Data sheet and be served back to them
 safe by their prefix. **Any new cell holding free text that the app does not prefix must go through `sheetText_`.**
 
 ## Roadmap / next
-- **Flows E / F** (Sponsored Products, Storage Fees), on `/dev` since 29 Nov 2026: `seedFlowE()` + `seedFlowF()` → first
-  real run on `/dev` (check the gateway timings and the workbook) → promote on João's go. Preparer teams not decided.
+- **Flows E / F** (Sponsored Products, Storage Fees), in prod @52 and seeded since 29 Nov 2026: first real run by João in
+  production — check the gateway timings and the workbook. Preparer teams not decided.
 - **Flow D** is live (two real requests by 23 Nov 2026). Next: the "NAV value entries" workbook (system extract), preparer teams.
 - **Flow C first real run**: `setup()` (adds `Requests.stages_json`) → `seedFlowC()` → run the H1 2026 sample on
   the `/dev` deployment → check the gateway timings + the workbook → then promote to prod.
