@@ -535,6 +535,11 @@
           </div>
           <label class="fld" style="margin-top:14px" id="docsLabel">Document numbers</label>
           <textarea id="docs" spellcheck="false" placeholder="Paste document numbers — one per line or comma-separated"></textarea>
+          <div class="row" style="gap:0; margin-top:14px">
+            <label class="switch"><input type="checkbox" id="notifyTog" checked><span class="sw-track"><span class="sw-knob"></span></span></label>
+            <span class="sw-label">Announce the request by email</span>
+            <span class="muted" id="notifyHint" style="font-size:12px; margin-left:10px"></span>
+          </div>
           <div class="row"><button class="btn primary" id="run">Run enrichment</button></div>
           <div class="loader" id="loader">
             <div class="ring"></div>
@@ -706,10 +711,10 @@
     if(isCogsSub(subpop)){ var c=[unit.doc_no||(unit.pending?'not in NAV yet':''), unit.vendor||''].filter(Boolean).join(' · '); return c||'—'; }
     return '—';
   }
-  function toast(msg, type){
+  function toast(msg, type, ms){
     var el=document.createElement('div'); el.className='toast '+(type||'info'); el.textContent=msg;
     $('toasts').appendChild(el); void el.offsetWidth; el.classList.add('on');
-    setTimeout(function(){ el.classList.remove('on'); setTimeout(function(){ if(el.parentNode) el.parentNode.removeChild(el); }, 240); }, 3600);
+    setTimeout(function(){ el.classList.remove('on'); setTimeout(function(){ if(el.parentNode) el.parentNode.removeChild(el); }, 240); }, ms||3600);
   }
 
   var VIEW_LABELS={dash:'Dashboard', enrich:'Request', assign:'Assign', tasks:'My tasks', review:'Review', audit:'Audit'};
@@ -1038,6 +1043,11 @@
   var HIST_SVG='<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><path fill="currentColor" d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6a7 7 0 1 1 2.05 4.95l-1.42 1.42A9 9 0 1 0 13 3zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg>';
   function histIconBtn(lineId, extraStyle){ return '<button class="btn sm icon-btn tl-open" data-line="'+esc(lineId)+'" title="Sample history" aria-label="Sample history"'+(extraStyle?' style="'+extraStyle+'"':'')+'>'+HIST_SVG+'</button>'; }
 
+  // Email on creation: on = reviewer, auditors, audit@jumia.com and the creator; off = a test copy to the creator only.
+  function notifyHint(){ $('notifyHint').textContent = $('notifyTog').checked
+    ? 'To the reviewer, the auditors and audit@jumia.com — you are copied.'
+    : 'Test: the email comes only to you.'; }
+  $('notifyTog').addEventListener('change', notifyHint); notifyHint();
   $('run').addEventListener('click', function(){
     var docs=$('docs').value.trim(); if(!docs){ $('docs').focus(); return; }
     var flowId=$('flowSel').value, periodName=$('periodSel').value;
@@ -1051,7 +1061,8 @@
     RUN().withSuccessHandler(handleEnrich)
       .withFailureHandler(function(e){ stopLoader(); $('run').disabled=false; setStatus('Error: '+e.message,'warn'); })
       .enrich({ docs:docs, flowId:flowId, periodName:periodName, auditorEmail:auditor,
-                reviewerEmail:reviewer, dueDate:dueDate, requestRef:requestRef });
+                reviewerEmail:reviewer, dueDate:dueDate, requestRef:requestRef,
+                notify: $('notifyTog').checked ? 'all' : 'me' });
   });
   function handleEnrich(res){
     stopLoader(); $('run').disabled=false;
@@ -1060,7 +1071,14 @@
     if(res.status==='pending'){ setStatus('Still running — click Run again to resume (it will not resubmit).','info'); return; }
     var n=(res.rows||[]).length;
     closeModal(); $('docs').value='';
-    toast(res.persistError ? ('Enriched, but saving warned: '+res.persistError) : ('Request created — '+n+' samples enriched.'), res.persistError?'warn':'ok');
+    var em=res.email||{}, emWarn=false, emTxt='';
+    if(em.status==='queued'){
+      var nRec=(em.to||[]).length+(em.cc||[]).length;
+      emTxt = em.test ? ' Test email on its way — only to you.' : (' Email on its way to '+nRec+' recipient'+(nRec===1?'':'s')+'.');
+      if((em.skipped||[]).length){ emWarn=true; emTxt+=' Left out (not @jumia.com): '+em.skipped.join(', ')+'.'; }
+      if(em.stalled){ emWarn=true; emTxt+=' Earlier emails are still waiting — the sender may not be running.'; }
+    } else if(em.status==='failed'){ emWarn=true; emTxt=' The email could not be queued: '+em.error; }
+    toast(res.persistError ? ('Enriched, but saving warned: '+res.persistError) : ('Request created — '+n+' samples enriched.'+emTxt), (res.persistError||emWarn)?'warn':'ok', emWarn?12000:0);
     refreshHistory();
   }
   function reqMsg(msg, cls){ var s=$('reqMsg'); s.className='status on '+(cls||''); s.textContent=msg; setTimeout(function(){ s.className='status'; }, 6000); }

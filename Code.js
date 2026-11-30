@@ -189,7 +189,8 @@ function enrich(payload) {
     flow: flow, period: period, qp: qp,
     auditor: auditors.join(', '), reviewer: reviewer,
     requestRef: String(payload.requestRef || '').trim(), dueDate: String(payload.dueDate || '').trim(),
-    sampleText: String(payload.docs || '')            // the auditor's sample list exactly as pasted (kept for the IPE)
+    sampleText: String(payload.docs || ''),           // the auditor's sample list exactly as pasted (kept for the IPE)
+    notify: String(payload.notify || '')              // the "new request" email: 'all' | 'me' | '' = none (Notify.js)
   };
 
   var signature = sigItems_(items) + '|' + flow.flow_id + '|' + period.start + '|' + period.end + '|' + qp.queryMode;
@@ -519,6 +520,8 @@ function finalizeRun_(results, docs, foundCount, requestId, query, file, ctx) {
       ret.persistError = String(e);                // never block the auditor's result on a write failure
       logActivity('ENRICH_PERSIST_FAILED', 'request', requestId, String(e));
     }
+    // The request is stored: queue its announcement (never throws — a mail problem must not undo a request).
+    if (ret.dbRequestId) ret.email = announceRequest_(ret.dbRequestId, ctx.notify);
   }
   return ret;
 }

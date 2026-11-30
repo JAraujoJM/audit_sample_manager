@@ -90,6 +90,12 @@ var SCHEMA = {
     Access_Log:   ['ts', 'user', 'role', 'event', 'view', 'outcome', 'server_ms', 'client_ms', 'scope', 'detail', 'visit'],
     // The manifest of the audit folders (AuditFolder.js): one row per file / folder the app placed in a
     // request's audit folder. Created on the first sync; written only by the sync, never read by a screen.
-    Export_Files: ['request_id', 'key', 'kind', 'path', 'source_id', 'file_id', 'bytes', 'status', 'synced_at']
+    Export_Files: ['request_id', 'key', 'kind', 'path', 'source_id', 'file_id', 'bytes', 'status', 'synced_at'],
+    // The emails of the app (Notify.js): one row per email. The app appends a 'queued' row; the sender
+    // (mailer/Mailer.js, a separate script running as finops.automations) sends it and writes the outcome
+    // on the row. The column names are the contract with that script. Created on the first email.
+    Email_Outbox: ['email_id', 'queued_at', 'kind', 'request_id', 'mode', 'requested_by', 'to', 'cc', 'reply_to',
+                   'subject', 'text', 'html', 'html_2', 'html_3',
+                   'status', 'attempts', 'attempt_at', 'sent_at', 'sent_by', 'error']
   }
 };

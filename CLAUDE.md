@@ -32,16 +32,22 @@ Fees, sampled by RING transaction (`FlowE.js`, see its section below; built 28 N
 at João's choice — the first real request in production is the live test (workbook in real Sheets, end-to-end timing).
 Also in this batch, shared with Flow C: the NAV document of a statement is now its code with the leading `P` replaced by `I` (`flowCIsDoc_`).
 
+**30 Nov 2026 — built and on `/dev` (pushed on João's go; NOT in prod):** the first email — a "new request"
+announcement sent from `finops.automations@jumia.com` (`Notify.js` + the separate sender `mailer/`; see "Emails" below).
+The sender script exists and holds its code (created and pushed 30 Nov), but `install` has not been run — until then
+emails only queue. Prod is still @52: its client sends no `notify`, so a request created in production sends no email.
+
 ## Stack
 - **Google Apps Script** (V8, synced with `clasp`). Server is split by concern: `Code.js` (enrichment
   engine), `Db.js` (data layer), `Config.js` (SCHEMA/PROP/ROLES), `Setup.js` (provisioning/seed),
   `Request.js`, `Assign.js` (assignment + status rollup), `Prepare.js` (preparer/My tasks),
   `Review.js` (review/audit/AI/export), `Gemini.js` (AI client), `Flows.js` (registry), `FlowA.js`,
   `FlowB.js`, `FlowC.js`, `FlowD.js`, `FlowE.js` (flows E + F), `AuditFolder.js` (the living audit folder), `Cache.js`,
-  `Dashboard.js`.
-  `Index.html` = single-file client UI; `appsscript.json` = manifest.
+  `Dashboard.js`, `Notify.js` (emails: templates + the outbox queue).
+  `Index.html` = single-file client UI; `appsscript.json` = manifest. `mailer/` = a **second, separate** Apps Script
+  project (the email sender, bound to the Data spreadsheet) — never pushed with the app.
 - Data plane: **Google Sheets** (state), **Drive** (app-mediated evidence files, owned by the deployer),
-  Gmail + time-driven triggers (notifications/reminders — not yet built). Internal users live in Jumia
+  email through the `Email_Outbox` tab + the sender script (reminders not yet built). Internal users live in Jumia
   Google Workspace.
 - **Enrichment** comes only from the **FinRec SQL gateway** (read-only, file-based). Apps Script never touches SQL Server directly.
 - **AI evidence pre-check**: Gemini via Generative Language API (`Gemini.js`). The `GEMINI_API_KEY`
@@ -537,6 +543,61 @@ leading space to such text; it is applied in `logActivity` (every log line), to 
 a formula there could read any cell of the Data sheet and be served back to them. Notes of the reviewer / auditor are
 safe by their prefix. **Any new cell holding free text that the app does not prefix must go through `sheetText_`.**
 
+## Emails (30 Nov 2026 — on `/dev`, not in prod; sender script created, not installed)
+João's ask: emails and alerts, first step = announce a new request the moment it is created; sent from the team's service
+account `finops.automations@jumia.com` (a real account João can sign into); a switch in the New request window to send it
+for real or only to himself.
+- **The app never sends.** It builds the email and appends ONE row to the Data tab **`Email_Outbox`** (status `queued`).
+  A **separate Apps Script project** (`mailer/Mailer.js` + a copy of `Assets.js` for the logo), bound to the Data
+  spreadsheet, runs every minute on a trigger **installed by finops.automations** and sends the queued rows with `MailApp`,
+  so the email really leaves from that account. Why separate: mail sending in the app's own project would add a permission
+  that the deployer must re-approve right after the push (triggers run the pushed code — the AI pre-check and the audit
+  folder sync would stop until then), and the service account would have had to approve every scope of the app. The app's
+  manifest and permissions are unchanged; the mailer's scopes are this spreadsheet only + send mail + its own triggers.
+- **`Notify.js`**: `newRequestFacts_` (read from the stored rows — the email can never say what the app does not show),
+  `newRequestRecipients_`, `newRequestEmail_` → `{subject, html, text, to, cc, test}`; `queueEmail_(mail, meta)`;
+  `announceRequest_(requestId, mode)` — called by `finalizeRun_` (Code.js) once `persistRun_` has stored the request,
+  **never throws** (a mail problem must not undo a request; result in `ret.email`, logged `EMAIL_QUEUED` /
+  `EMAIL_QUEUE_FAILED`). Mode comes from the client: `payload.notify` = `'all'` | `'me'`; **anything else = no email** (a
+  browser tab opened before the switch existed sends none — it must not announce by surprise).
+- **Recipients** (`'all'`): To = reviewer + auditor(s); Cc = `audit@jumia.com` + the creator (unless already on To).
+  `'me'` = the same email only to the creator, subject `[TEST] …`, amber banner listing who would have received it.
+  Reply-To = the creator. **@jumia.com only**, enforced twice (app: left out + named in the toast and the log; sender:
+  the whole row refused) — anyone who can edit the Data sheet can write a row, so the sender must never mail outside.
+- **Content rules** (header of Notify.js): counts, references, dates, people, a link. No AI output, no comment, no seller /
+  customer name, no evidence — an email can be forwarded. Tables + inline styles only, logo inline (`cid:jumia`), a
+  plain-text twin. Layout: João's review of 30 Nov removed the "Sent to …" footer line and the "Next: …" paragraph —
+  do not bring them back. Subject: `New audit request — <PBC ref or stream> · <period> · due <date>`.
+- **`Email_Outbox`** (SCHEMA.data, in `UNCACHED_TABS_`, created on the first email): `email_id, queued_at, kind,
+  request_id, mode, requested_by, to, cc, reply_to, subject, text, html, html_2, html_3` (the HTML is cut at 45,000
+  characters per cell) `, status, attempts, attempt_at, sent_at, sent_by, error`. **The column names are the contract with
+  the sender.** The app only appends; the sender writes only the last six columns and **no other tab** (it cannot move the
+  app's per-tab cache versions). Rows are never deleted — the tab is the send log.
+- **Sender rules** (`mailer/Mailer.js`): `install()` and the handler refuse any account other than finops.automations;
+  script lock; a row is marked `sending` before the email leaves — a run killed in between leaves it there, after 10 min
+  it becomes `check` and is **not** resent by itself; a failed send is retried, 3 attempts, then `failed` with the error;
+  quota reached → stays `queued`; a row queued more than a day ago → `expired`, not sent (emails queued while the sender
+  was off must not all leave late); 20 emails per run. Editor functions there: `install`, `uninstall`, `mailerStatus`.
+- **No silent failure**: the toast after creation says what happened to the email (on its way to n / test / could not be
+  queued / left-out addresses / "earlier emails are still waiting — the sender may not be running" when a row has been
+  `queued` for more than 10 min, `notifyStalled_`). Admin, in the app's editor: `emailOutboxStatus()`,
+  `sendRequestEmail(requestId, 'me' | 'all')` (queue the announcement of an existing request again; default = a test).
+- **Client**: switch "Announce the request by email" in the New request window, **on by default** (João), with a hint
+  line; it keeps the state the user left it in until the page is reloaded.
+- **Set-up, once.** Done 30 Nov 2026: the mailer project "Audit Samples Manager - mailer", bound to the Data spreadsheet
+  (`19He94AU3I4jQRSGrDBpYfy6_ydBXNSQ89B1h3CGDvVQ`), script id `1PzhKJLR3xo0sMfAmSt_7SSV-fV6FA-K4BhPb4zFlTR6Dnws0BhyXILbO`,
+  owned by João, code pushed. Its link lives in `mailer/.clasp.json` (git-ignored, like the app's). **To update the sender:
+  `clasp push --force` from inside `mailer/`** — only with that `.clasp.json` present: clasp 3 walks up to the parent
+  folder's `.clasp.json`, so without it the command would push to the APP project. (The project was created from a
+  temporary folder for the same reason; `clasp create` also overwrites `appsscript.json` with a default manifest.)
+  Still to do, by João: finops.automations needs edit access to the Data spreadsheet; signed in as it: Data sheet →
+  Extensions → Apps Script → run `install` and approve. Until the sender runs, emails only queue (and expire after a day).
+- **Not verified on Google** (offline tests only — `test_notify.js`, 108 checks, app + sender on mocked services): that a
+  time trigger of a bound script works with the `spreadsheets.currentonly` scope, the look of the email in Gmail / Outlook,
+  the inline logo. The first test email (switch off) is the live check.
+- **A new email** = a template function returning `{subject, html, text, to, cc}` + `queueEmail_`. Reminders will need
+  their own time trigger in the app (deciding what to send) — the sender stays as it is.
+
 ## Roadmap / next
 - **Flows E / F** (Sponsored Products, Storage Fees), in prod @52 and seeded since 29 Nov 2026: first real run by João in
   production — check the gateway timings and the workbook. Preparer teams not decided.
@@ -544,8 +605,9 @@ safe by their prefix. **Any new cell holding free text that the app does not pre
 - **Flow C first real run**: `setup()` (adds `Requests.stages_json`) → `seedFlowC()` → run the H1 2026 sample on
   the `/dev` deployment → check the gateway timings + the workbook → then promote to prod.
 - **Pilot** of Flows A/B continues in production.
-- Not yet built: Gmail notifications + reminders (default provisional: due +1 week, daily, escalate at
-  due date) and their time-driven triggers.
+- **Emails**: the "new request" announcement is built (30 Nov 2026) on `/dev`, and the sender script is created (not
+  installed). Next, by João: install as finops.automations, one test email on `/dev`; then promotion on his go. Next emails not built: reminders (default provisional:
+  due +1 week, daily, escalate at due date) and their time-driven trigger; task assigned / returned / ready for audit.
 - Possible next: refine Flow B after first real Q2 run (a column tweak may surface), or add a new flow
   (adding a flow = Flows/Periods/Routing rows + one module + register in Flows.js).
 
