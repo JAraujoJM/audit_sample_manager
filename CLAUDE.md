@@ -32,10 +32,11 @@ Fees, sampled by RING transaction (`FlowE.js`, see its section below; built 28 N
 at João's choice — the first real request in production is the live test (workbook in real Sheets, end-to-end timing).
 Also in this batch, shared with Flow C: the NAV document of a statement is now its code with the leading `P` replaced by `I` (`flowCIsDoc_`).
 
-**30 Nov 2026 — built and on `/dev` (pushed on João's go; NOT in prod):** the first email — a "new request"
+**30 Nov 2026 — prod = @53 (promoted on João's go, commit `e7da6a3`):** the first email — a "new request"
 announcement sent from `finops.automations@jumia.com` (`Notify.js` + the separate sender `mailer/`; see "Emails" below).
 The sender script exists and holds its code (created and pushed 30 Nov), but `install` has not been run — until then
-emails only queue. Prod is still @52: its client sends no `notify`, so a request created in production sends no email.
+emails only queue (and expire after a day). Promoted the same evening it reached `/dev`; whether `install` was run and a
+test email seen before that was not reported in these sessions — ask João, or run `emailOutboxStatus()`.
 
 ## Stack
 - **Google Apps Script** (V8, synced with `clasp`). Server is split by concern: `Code.js` (enrichment
@@ -543,7 +544,7 @@ leading space to such text; it is applied in `logActivity` (every log line), to 
 a formula there could read any cell of the Data sheet and be served back to them. Notes of the reviewer / auditor are
 safe by their prefix. **Any new cell holding free text that the app does not prefix must go through `sheetText_`.**
 
-## Emails (30 Nov 2026 — on `/dev`, not in prod; sender script created, not installed)
+## Emails (30 Nov 2026 — in prod @53; sender script created, `install` by finops.automations not confirmed)
 João's ask: emails and alerts, first step = announce a new request the moment it is created; sent from the team's service
 account `finops.automations@jumia.com` (a real account João can sign into); a switch in the New request window to send it
 for real or only to himself.
@@ -605,8 +606,8 @@ for real or only to himself.
 - **Flow C first real run**: `setup()` (adds `Requests.stages_json`) → `seedFlowC()` → run the H1 2026 sample on
   the `/dev` deployment → check the gateway timings + the workbook → then promote to prod.
 - **Pilot** of Flows A/B continues in production.
-- **Emails**: the "new request" announcement is built (30 Nov 2026) on `/dev`, and the sender script is created (not
-  installed). Next, by João: install as finops.automations, one test email on `/dev`; then promotion on his go. Next emails not built: reminders (default provisional:
+- **Emails**: the "new request" announcement is built (30 Nov 2026) in prod @53. To confirm with João: the sender
+  is installed as finops.automations and the first email arrived (sender, logo, layout in Gmail / Outlook). Next emails not built: reminders (default provisional:
   due +1 week, daily, escalate at due date) and their time-driven trigger; task assigned / returned / ready for audit.
 - Possible next: refine Flow B after first real Q2 run (a column tweak may surface), or add a new flow
   (adding a flow = Flows/Periods/Routing rows + one module + register in Flows.js).
