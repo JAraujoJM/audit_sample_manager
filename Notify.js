@@ -398,6 +398,7 @@ var NOTIFY_DEFER_MAX_MS_ = 30 * 60 * 1000;  // …or 30 minutes, whichever comes
 var NOTIFY_WAIT_PREFIX_  = 'NTF_WAIT_';     // script property per request whose email is waiting for its log
 var NOTIFY_WAIT_HANDLER_ = 'runPendingAnnouncements_';
 var NOTIFY_LOG_RECENT_   = 16 * 1024 * 1024;  // a request that was just created: its lines are in the newest part of the log (weeks of jobs)
+var NOTIFY_LOG_FIRST_    = 256 * 1024;        // first read: the last ~270 lines (hours of jobs); 8 times more on each further read
 var __notifyExecStart_   = Date.now();      // when this execution started (globals are evaluated first)
 
 /** Gateway request ids of a request's extractions, in extraction order: stage 1, Flow B's stage 2,
@@ -415,7 +416,7 @@ function requestGatewayIds_(req) {
 function requestExecutionLog_(req, recentOnly) {
   var ids = requestGatewayIds_(req), out = { ids: ids, lines: 0, text: '', missing: ids.slice(), error: '', complete: false };
   if (!ids.length) { out.error = 'no gateway request id is stored for this request'; return out; }
-  var g = gatewayLogLines_(ids, recentOnly ? NOTIFY_LOG_RECENT_ : 0);
+  var g = gatewayLogLines_(ids, recentOnly ? NOTIFY_LOG_RECENT_ : 0, NOTIFY_LOG_FIRST_);
   out.error = g.error || '';
   out.lines = g.lines.length;
   out.text = g.lines.map(function (ln) { return ln.raw; }).join('\n') + (g.lines.length ? '\n' : '');

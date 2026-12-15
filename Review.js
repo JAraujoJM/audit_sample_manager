@@ -1397,8 +1397,11 @@ function resolveExtraction_(x) {
  * `maxBytes` (optional): read no further back than about that many bytes from the end of the log —
  * for a caller that only wants jobs that have just run (the "new request" email, Notify.js), so that a
  * line which is not there yet never costs a read of the whole file. The export passes nothing.
+ * `firstChunk` (optional): size of the FIRST read from the end of the log; each further read is 8 times
+ * larger, up to the usual 8 MB. A job that has just run is in the last few lines, and fetching 8 MB to
+ * find it cost about ten seconds between a request's creation and its email (measured 15 Dec 2026).
  */
-function gatewayLogLines_(ids, maxBytes) {
+function gatewayLogLines_(ids, maxBytes, firstChunk) {
   var want = {}, out = { lines: [], byId: {}, path: '', error: '' };
   (ids || []).forEach(function (id) { if (id) want[id] = true; });
   var need = Object.keys(want);
@@ -1408,7 +1411,8 @@ function gatewayLogLines_(ids, maxBytes) {
     if (!it.hasNext()) { out.error = 'Logs/audit.jsonl not found'; return out; }
     var file = it.next(), fileId = file.getId(), token = ScriptApp.getOAuthToken();
     out.path = 'FinRec SQL gateway Logs/' + file.getName();
-    var CH = 8 * 1024 * 1024, size = Number(file.getSize()), end = size, hits = [], earliest = '';
+    var CH_MAX = 8 * 1024 * 1024, CH = Math.min(CH_MAX, Math.max(1024, Number(firstChunk) || CH_MAX));
+    var size = Number(file.getSize()), end = size, hits = [], earliest = '';
     while (end > 0) {
       if (maxBytes && size - end >= maxBytes) break;
       var start = Math.max(0, end - CH);
@@ -1419,7 +1423,10 @@ function gatewayLogLines_(ids, maxBytes) {
       if (start > 0) {
         var nl = -1; for (var b = 0; b < bytes.length; b++) { if (bytes[b] === 10) { nl = b; break; } }
         // No newline, or only at the very end of the chunk: one line fills it — the next round could not move back.
-        if (nl < 0 || start + nl + 1 >= end) throw new Error('log line longer than ' + CH + ' bytes');
+        if (nl < 0 || start + nl + 1 >= end) {
+          if (CH < CH_MAX) { CH = Math.min(CH_MAX, CH * 8); continue; }      // a small first read held no whole line: read more
+          throw new Error('log line longer than ' + CH + ' bytes');
+        }
         text = text.substring(text.indexOf('\n') + 1);   // drop the partial first line; re-read next round
         end = start + nl + 1;
       } else { end = 0; }
@@ -1437,6 +1444,7 @@ function gatewayLogLines_(ids, maxBytes) {
       hits.forEach(function (h) { if (!earliest || String(h.obj.timestamp_utc) < earliest) earliest = String(h.obj.timestamp_utc); });
       var foundAll = need.every(function (id) { return hits.some(function (h) { return h.obj.request_id === id; }); });
       if (foundAll && chunkFirstTs && earliest && new Date(chunkFirstTs).getTime() < new Date(earliest).getTime() - 3600000) break;
+      CH = Math.min(CH_MAX, CH * 8);
     }
     out.lines = hits;
     hits.forEach(function (h) { out.byId[h.obj.request_id] = h; });   // the last line per id wins

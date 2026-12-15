@@ -37,9 +37,9 @@ announcement sent from `finops.automations@jumia.com` (`Notify.js` + the separat
 The sender script was created and pushed 30 Nov. **João confirmed on 15 Dec 2026 that he ran `install` as
 finops.automations and that the emails arrive** (done outside these sessions, before the attachment existed).
 
-**15 Dec 2026 — prod = @55 (both promoted on João's go: @54 = commit `f0de009`, built 14 Dec, sender script pushed first,
-then the app; @55 = the creation TIME and the Export button, the same morning — no run on `/dev` in between either time,
-the first real request is the live test):** three asks
+**15 Dec 2026 — prod = @56 (all three promoted on João's go: @54 = commit `f0de009`, built 14 Dec, sender script pushed
+first, then the app; @55 = the creation TIME and the Export button; @56 = the shorter creation-to-email lag — no run on
+`/dev` in between any of them; João's test request REQ_67ff95d4 on @55 went well):** three asks
 from João — (1) the **creation date** of a request in the review and audit views (`reviewQueue` rows and
 `reviewDetail().request` carry `created_utc` = `toUtcMinuteStr_(created_at)`, Assign.js: `yyyy-MM-dd HH:mm`; client: a
 "Created (UTC)" column between Period and Due in the request table, and "· created <date> <time> UTC" in the request
@@ -47,7 +47,14 @@ header — both views share the renderers, so the reviewer sees it too). **With 
 (João: the audit team should see that request, extraction and email happened at about the same time; UTC = the clock of
 the gateway's log, `timestamp_utc`; in prod since @55). `created_at` is stamped when the request is
 STORED (`persistRun_`), i.e. after its extractions: the log's times come seconds to minutes before it, more when a run
-timed out and was resumed. Same day: the audit view's **Export button sits on the right** of the header card
+timed out and was resumed. **Creation time → email lag (15 Dec, João's first test REQ_67ff95d4: stamped 11:43:49, stored
+11:44:43, email queued 11:44:59, sent 11:45:02 = 73 s, shown as "11:43" vs "11:45"). Changed the same day, in prod since @56,
+not yet timed on a real request:** (a) `persistRunRows_` takes `ts` just before it writes the Requests row, AFTER the copies of the
+gateway files and the reconciliation workbook (they were the 54 s) — `created_at` now means "the request was written",
+and every row of the request still carries that one instant; (b) the email's log read starts with the last 256 KB
+(`gatewayLogLines_(ids, maxBytes, firstChunk)`, `NOTIFY_LOG_FIRST_`; ×8 per further read, 8 MB as before for the export) —
+fetching 8 MB took most of the 16 s. What is left is the sender's one-minute trigger (0–60 s; Apps Script has no shorter
+time trigger; it fires at about second :02 of each minute). Same day: the audit view's **Export button sits on the right** of the header card
 (`margin-left:auto` — `.grow` has no rule outside `.line-head` / `.task-head` / `.task-foot`, so the old spacer did nothing);
 (2) **`audit_log: true`** on every gateway job (`submitJob_`); (3) the gateway's **execution log attached** to the
 "new request" email (see "Emails").

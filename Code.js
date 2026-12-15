@@ -592,7 +592,6 @@ function persistRunRows_(results, gatewayRequestId, file, ctx, ipe) {
   var actor  = Session.getActiveUser().getEmail() || 'system';
   var ds     = dataSs_();
   var reqId  = newId_('REQ');
-  var ts     = nowIso_();
   var mod    = flowModule_(flow.flow_id);
 
   var stored = {};
@@ -602,18 +601,6 @@ function persistRunRows_(results, gatewayRequestId, file, ctx, ipe) {
   // files. The audit export ships it (IPE: "link to the sample list submitted for the request").
   try { storeSampleList_(reqId, ctx.sampleText); }
   catch (e) { logActivity('STORE_SAMPLE_FAILED', 'request', reqId, String(e)); }
-
-  appendObject_(ds, 'Requests', {
-    request_id: reqId, flow_id: flow.flow_id, title: flow.name,
-    period: period.name, period_start: period.start, period_end: period.end,
-    auditor_email: ctx.auditor || '', reviewer_email: ctx.reviewer || '',
-    request_ref: ctx.requestRef || '', due_date: ctx.dueDate || '',
-    status: 'enriched', created_by: actor, created_at: ts, updated_at: ts,
-    csv_file_id: stored.csvId || '', xlsx_file_id: stored.xlsxId || '',
-    csv2_file_id: stored.csv2Id || '', xlsx2_file_id: stored.xlsx2Id || '',
-    ipe_json: ipe ? JSON.stringify(ipe) : '',
-    stages_json: (stored.stages && stored.stages.length) ? JSON.stringify(stored.stages) : ''
-  });
 
   // SYSTEM tasks: a routing rule whose `responsible` is the Reviewer role means the app
   // itself produced the evidence (Flow C's reconciliation). Such a task is assigned to the
@@ -632,6 +619,24 @@ function persistRunRows_(results, gatewayRequestId, file, ctx, ipe) {
       wbFile = buildXlsxFile_(wb.name, wb.sheets, getOrCreateFolder_(DriveApp.getFolderById(exportsId), reqId));
     } catch (e) { wbFile = null; logActivity('SYSTEM_EVIDENCE_FAILED', 'request', reqId, String(e)); }
   }
+
+  // The creation time = the moment the request is WRITTEN, i.e. after its files are in place (the
+  // copies of the gateway files and the reconciliation workbook above take from seconds to a minute).
+  // It used to be taken before them (until 15 Dec 2026), so the "new request" email — queued right
+  // after this function — looked a minute or two late against the time shown on screen. Every row of
+  // the request (lines, tasks, system evidence) carries this same instant.
+  var ts = nowIso_();
+  appendObject_(ds, 'Requests', {
+    request_id: reqId, flow_id: flow.flow_id, title: flow.name,
+    period: period.name, period_start: period.start, period_end: period.end,
+    auditor_email: ctx.auditor || '', reviewer_email: ctx.reviewer || '',
+    request_ref: ctx.requestRef || '', due_date: ctx.dueDate || '',
+    status: 'enriched', created_by: actor, created_at: ts, updated_at: ts,
+    csv_file_id: stored.csvId || '', xlsx_file_id: stored.xlsxId || '',
+    csv2_file_id: stored.csv2Id || '', xlsx2_file_id: stored.xlsx2Id || '',
+    ipe_json: ipe ? JSON.stringify(ipe) : '',
+    stages_json: (stored.stages && stored.stages.length) ? JSON.stringify(stored.stages) : ''
+  });
 
   var lines = 0, assignments = 0, systemTasks = 0;
   results.forEach(function (r) {
