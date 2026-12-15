@@ -1077,6 +1077,10 @@
       emTxt = em.test ? ' Test email on its way — only to you.' : (' Email on its way to '+nRec+' recipient'+(nRec===1?'':'s')+'.');
       if((em.skipped||[]).length){ emWarn=true; emTxt+=' Left out (not @jumia.com): '+em.skipped.join(', ')+'.'; }
       if(em.stalled){ emWarn=true; emTxt+=' Earlier emails are still waiting — the sender may not be running.'; }
+      if(em.attached===false){ emWarn=true; emTxt+=' The execution log is NOT attached: '+(em.logWhy||'not available')+'.'; }
+      else if(em.logMissing){ emWarn=true; emTxt+=' The execution log attached is incomplete: the gateway had not logged '+em.logMissing+' of '+em.extractions+' extractions.'; }
+    } else if(em.status==='waiting'){
+      emTxt=(em.test?' The test email':' The email')+' leaves as soon as the gateway has logged every extraction (it carries the execution log) — usually within a few minutes.';
     } else if(em.status==='failed'){ emWarn=true; emTxt=' The email could not be queued: '+em.error; }
     toast(res.persistError ? ('Enriched, but saving warned: '+res.persistError) : ('Request created — '+n+' samples enriched.'+emTxt), (res.persistError||emWarn)?'warn':'ok', emWarn?12000:0);
     refreshHistory();
@@ -1548,6 +1552,7 @@
       return '<tr>'
         +'<td class="mono">'+esc(r.request_ref||'—')+'</td>'
         +'<td>'+esc(r.period||'—')+'</td>'
+        +'<td>'+esc(r.created_date||'—')+'</td>'
         +'<td>'+esc(r.due_date||'—')+'</td>'
         +'<td>'+pend+'</td>'
         +'<td>'+miniProgress(r.progress, r.lineCount, r.taskProgress, r.taskCount)+'</td>'
@@ -1556,7 +1561,7 @@
     }).join('');
     var legendHtml = progLegend_(reqs);
     wrap.innerHTML='<div class="card" style="overflow-x:auto">'+legendHtml+'<table class="req-table"><thead><tr>'
-      +'<th>PBC ref</th><th>Period</th><th>Due</th><th>Pending</th><th>Progress</th><th>Actions</th>'
+      +'<th>PBC ref</th><th>Period</th><th>Created</th><th>Due</th><th>Pending</th><th>Progress</th><th>Actions</th>'
       +'</tr></thead><tbody>'+rows+'</tbody></table></div>';
     Array.prototype.forEach.call(wrap.querySelectorAll('.stage-open'), function(b){ b.addEventListener('click', function(){ openStageDetail(stage, b.dataset.id); }); });
   }
@@ -1598,7 +1603,8 @@
     var DONE=['submitted','reviewed','accepted'];
     var head='<div class="card"><div class="row" style="align-items:flex-start; gap:10px">'
       +'<div><h2 style="font-size:16px;margin:0 0 2px">'+esc(d.request.title)+'</h2>'
-      +'<p class="sub" style="margin:0">'+esc(d.request.period||'')+' · '+lines.length+' samples'+(isB?(' · '+totalTasks+' tasks'):'')+'</p></div>'
+      +'<p class="sub" style="margin:0">'+esc(d.request.period||'')+' · '+lines.length+' samples'+(isB?(' · '+totalTasks+' tasks'):'')
+        +(d.request.created_date?(' · created '+esc(d.request.created_date)):'')+'</p></div>'
       +'<span class="grow"></span>'
       +(stage==='audit'?'<button class="btn primary sm" id="auditExportBtn" title="The request\'s audit folder in Drive: the Excel summary and the evidence of every task the reviewer has approved. One folder, shared with you and kept up to date automatically.">Export</button>':'')
       +'</div></div>';

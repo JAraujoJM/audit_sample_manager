@@ -28,6 +28,11 @@
  *   - An email that has been queued for more than a day is NOT sent (status 'expired'): emails
  *     queued while the sender was off must not all leave, late, the day it is switched on. To send
  *     one anyway, set its status back to 'queued' and clear queued_at.
+ *   - An attachment (columns attach_name, attach_type, attach_sha256, attach_b64, attach_b64_2,
+ *     attach_b64_3 — optional: a row or a tab without them is an email without attachment) is
+ *     rebuilt from the base64 cells and must match its SHA-256. If it does not — a cell was edited,
+ *     cut or lost — the email is NOT sent ('failed'): it never leaves without the file it announces,
+ *     nor with a file that is not the one the app queued.
  * The column names are the contract with the app (SCHEMA.data.Email_Outbox in its Config.js).
  */
 var MAILER = {
@@ -47,6 +52,32 @@ var MAILER = {
 function mailerMe_() { try { return String(Session.getEffectiveUser().getEmail() || '').toLowerCase(); } catch (e) { return ''; } }
 function mailerNow_() { return Utilities.formatDate(new Date(), 'UTC', "yyyy-MM-dd'T'HH:mm:ss'Z'"); }
 function mailerList_(s) { return String(s || '').split(/[;,\s]+/).map(function (e) { return e.trim().toLowerCase(); }).filter(Boolean); }
+/**
+ * The attachment of a row: { blob, error }. No attach_name = no attachment ({ blob: null, error: '' }).
+ * Each cell is 'b64:' + a piece of the base64 text (the prefix keeps Sheets from reading a cell as a
+ * formula or a number); the pieces are joined, decoded, and their SHA-256 compared with attach_sha256.
+ */
+function mailerAttachment_(get) {
+  var name = String(get('attach_name') || '').trim();
+  if (!name) return { blob: null, error: '' };
+  if (!/^[A-Za-z0-9][A-Za-z0-9._ -]{0,79}$/.test(name)) return { blob: null, error: 'Attachment name not accepted.' };
+  var b64 = '', bad = false;
+  ['attach_b64', 'attach_b64_2', 'attach_b64_3'].forEach(function (k) {
+    var c = String(get(k) || '');
+    if (!c) return;
+    if (c.indexOf('b64:') !== 0) { bad = true; return; }
+    b64 += c.slice(4);
+  });
+  if (bad || !b64) return { blob: null, error: 'Attachment ' + name + ': its content is missing or not in the expected form.' };
+  var bytes;
+  try { bytes = Utilities.base64Decode(b64); } catch (e) { return { blob: null, error: 'Attachment ' + name + ': its content cannot be decoded.' }; }
+  var sha = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes).map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
+  var want = String(get('attach_sha256') || '').trim().toLowerCase();
+  if (!want || sha !== want) return { blob: null, error: 'Attachment ' + name + ' does not match its SHA-256 (the row was changed after it was queued).' };
+  var type = String(get('attach_type') || '').trim();
+  if (!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(type)) type = 'text/plain';
+  return { blob: Utilities.newBlob(bytes, type, name), error: '' };
+}
 function mailerSheet_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   if (!ss) throw new Error('This script must be bound to the Data spreadsheet of Audit Samples Manager.');
@@ -142,9 +173,10 @@ function sendQueuedEmails() {
       }
 
       var bad = to.concat(cc).filter(function (e) { return !MAILER.address.test(e); });
+      var att = mailerAttachment_(get);
       var why = !to.length ? 'No recipient.' : bad.length ? 'Not a @jumia.com address: ' + bad.join(', ') + '.' :
                 to.length + cc.length > MAILER.maxRecipients ? 'Too many recipients (' + (to.length + cc.length) + ').' :
-                !subject ? 'No subject.' : (!html && !text) ? 'No body.' : '';
+                !subject ? 'No subject.' : (!html && !text) ? 'No body.' : att.error;
       if (why) { set(row, { status: 'failed', error: why + ' Not sent.' }); out.failed++; continue; }
 
       if (MailApp.getRemainingDailyQuota() < to.length + cc.length) {
@@ -163,6 +195,7 @@ function sendQueuedEmails() {
           msg.htmlBody = html;
           if (html.indexOf('cid:jumia') !== -1) msg.inlineImages = { jumia: Utilities.newBlob(Utilities.base64Decode(JUMIA_LOGO_PNG_B64), 'image/png', 'jumia.png') };
         }
+        if (att.blob) msg.attachments = [att.blob];
         MailApp.sendEmail(msg);
         set(row, { status: 'sent', sent_at: mailerNow_(), sent_by: me, error: '' });
         out.sent++;

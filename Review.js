@@ -80,7 +80,8 @@ function reviewQueue(stage) {
     return {
       request_id: r.request_id, title: r.title, period: r.period, status: r.status,
       request_ref: r.request_ref || '', due_date: toDateStr_(r.due_date, tz),
-      created_at: r.created_at, lineCount: rl.length, pendingCount: pending, progress: progressOf_(rl),
+      created_at: r.created_at, created_date: toDateStr_(r.created_at, tz),
+      lineCount: rl.length, pendingCount: pending, progress: progressOf_(rl),
       taskCount: ra.length, taskProgress: progressOf_(ra)
     };
   }).sort(function (a, b) {
@@ -151,6 +152,7 @@ function reviewDetail(requestId, stage) {
       };
     });
   var out = { request: slimRequest_(req), stage: stage, actionable: STAGE_STATUS[stage], lines: lines };
+  out.request.created_date = toDateStr_(req.created_at, tz);      // shown in the header of the review / audit view
   // Audit view: the request's audit folder (AuditFolder.js), for the people it is shared with —
   // its link and whether it is up to date, without clicking Export again.
   if (stage === 'audit') { try { out.export_folder = afInfoForViewer_(req, me, t); } catch (e) { out.export_folder = null; } }
@@ -1392,8 +1394,11 @@ function resolveExtraction_(x) {
  * never split. The scan stops once every id is found and it has passed an hour before the earliest
  * hit (a job logs once, when it finishes) — no whole-file read, no blob ceiling as the log grows.
  * Returns { lines: [{ raw, obj }], byId: { id: line }, path, error }.
+ * `maxBytes` (optional): read no further back than about that many bytes from the end of the log —
+ * for a caller that only wants jobs that have just run (the "new request" email, Notify.js), so that a
+ * line which is not there yet never costs a read of the whole file. The export passes nothing.
  */
-function gatewayLogLines_(ids) {
+function gatewayLogLines_(ids, maxBytes) {
   var want = {}, out = { lines: [], byId: {}, path: '', error: '' };
   (ids || []).forEach(function (id) { if (id) want[id] = true; });
   var need = Object.keys(want);
@@ -1403,8 +1408,9 @@ function gatewayLogLines_(ids) {
     if (!it.hasNext()) { out.error = 'Logs/audit.jsonl not found'; return out; }
     var file = it.next(), fileId = file.getId(), token = ScriptApp.getOAuthToken();
     out.path = 'FinRec SQL gateway Logs/' + file.getName();
-    var CH = 8 * 1024 * 1024, end = Number(file.getSize()), hits = [], earliest = '';
+    var CH = 8 * 1024 * 1024, size = Number(file.getSize()), end = size, hits = [], earliest = '';
     while (end > 0) {
+      if (maxBytes && size - end >= maxBytes) break;
       var start = Math.max(0, end - CH);
       var r = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + fileId + '?alt=media&supportsAllDrives=true',
         { headers: { Authorization: 'Bearer ' + token, Range: 'bytes=' + start + '-' + (end - 1) }, muteHttpExceptions: true });
@@ -1412,7 +1418,8 @@ function gatewayLogLines_(ids) {
       var bytes = r.getContent(), text = Utilities.newBlob(bytes).getDataAsString('UTF-8');
       if (start > 0) {
         var nl = -1; for (var b = 0; b < bytes.length; b++) { if (bytes[b] === 10) { nl = b; break; } }
-        if (nl < 0) throw new Error('log line longer than ' + CH + ' bytes');
+        // No newline, or only at the very end of the chunk: one line fills it — the next round could not move back.
+        if (nl < 0 || start + nl + 1 >= end) throw new Error('log line longer than ' + CH + ' bytes');
         text = text.substring(text.indexOf('\n') + 1);   // drop the partial first line; re-read next round
         end = start + nl + 1;
       } else { end = 0; }

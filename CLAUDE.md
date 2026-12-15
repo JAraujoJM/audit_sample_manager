@@ -38,6 +38,14 @@ The sender script exists and holds its code (created and pushed 30 Nov), but `in
 emails only queue (and expire after a day). Promoted the same evening it reached `/dev`; whether `install` was run and a
 test email seen before that was not reported in these sessions — ask João, or run `emailOutboxStatus()`.
 
+**14 Dec 2026 — built locally, NOT pushed (prod still @53; update this line when it is pushed / promoted):** three asks
+from João — (1) the **creation date** of a request in the review and audit views (`reviewQueue` rows and
+`reviewDetail().request` carry `created_date` = `toDateStr_(created_at)`; client: a "Created" column between Period and Due
+in the request table, and "· created <date>" in the request header — both views share the renderers, so the reviewer sees
+it too; João's screenshot marking the exact spot did not reach the session, so the placement is a best guess to confirm);
+(2) **`audit_log: true`** on every gateway job (`submitJob_`); (3) the gateway's **execution log attached** to the
+"new request" email (see "Emails").
+
 ## Stack
 - **Google Apps Script** (V8, synced with `clasp`). Server is split by concern: `Code.js` (enrichment
   engine), `Db.js` (data layer), `Config.js` (SCHEMA/PROP/ROLES), `Setup.js` (provisioning/seed),
@@ -257,6 +265,13 @@ De-dup key: fiscal year (`Posting Date`) + `Id_Company` + `Document No.`.
 - Poll: CSV appears in `Responses/` as `{requestId}_*.csv`; failures land in `Requests_Failed/`
   (reason in `Logs/audit.jsonl`). CSV is UTF-8 **with BOM** — strip it before parsing.
 - `evidence: true` makes the gateway also produce a SOX evidence workbook for the run.
+- `audit_log: true` (every job since 14 Dec 2026, João; gateway spec `FinRec Outside Teleport/App/SQL_Watcher_Service_Spec.md`
+  §4 and §7.1): the gateway also writes the job's audit entry once, as a file of its own, in the auditors' shared drive
+  `Audit Data Extractions` / `Audit Logs/YYYY-MM/{output_name}_{timestamp}.json`. Its log line then carries `audit_log` and
+  `audit_log_file` (null when the write failed — the line's `error` says so; the spec calls such an extract "not a valid
+  IPE — run it again"). **The app does not read these two fields yet**: a failed audit-record write is visible only in the
+  log line (attached to the email, and in the audit folder's `execution_log.jsonl`); surfacing it on the IPE tab would mean
+  a new column there and an `AF_VERSION_` bump — not asked.
 
 ## Execution model (important constraints)
 - **Single-phase**: submit + poll within one Apps Script execution (~6-min cap; poll budget is 5.5 min).
@@ -569,6 +584,35 @@ for real or only to himself.
   customer name, no evidence — an email can be forwarded. Tables + inline styles only, logo inline (`cid:jumia`), a
   plain-text twin. Layout: João's review of 30 Nov removed the "Sent to …" footer line and the "Next: …" paragraph —
   do not bring them back. Subject: `New audit request — <PBC ref or stream> · <period> · due <date>`.
+- **Attachment: `execution_log.jsonl` (14 Dec 2026, João).** The announcement carries the SQL gateway's own log lines of
+  the request's extractions, verbatim — the same text, built the same way, as `Execution log/execution_log.jsonl` of the
+  audit folder (`requestGatewayIds_` = the ids of `exportExtractions_`; `requestExecutionLog_` → `gatewayLogLines_`).
+  The lines hold ids, times, server / database, row counts, file names, hashes, `requested_by`, `description` — the query
+  only as its hash, no data row — so the content rules hold.
+  - **The gateway writes a job's line AFTER its result** (evidence workbook and audit record first) and Drive then carries
+    the log here, so right after an extraction the last line(s) may be missing. The email is **not queued while the log
+    is incomplete**: `announceRequest_` looks again every 5 s for 20 s (never past 320 s of the execution), then hands
+    over to a background check — script property `NTF_WAIT_<requestId>` (`{mode, by, since, tries}`) + a one-off trigger
+    `runPendingAnnouncements_` (own handler, every minute while anything waits, script lock; it runs as the deployer, so
+    the creator comes from `by`, never the session). Result status **`waiting`** (log `EMAIL_WAITING`, said in the toast).
+    After 12 checks or 30 min the email leaves with what there is and **says so** (amber box, a "2 of 3 extractions" line,
+    the plain text, the `EMAIL_QUEUED` log line); no line at all, an unreadable log or a log over 100,000 bytes → sent
+    without the file, saying why. If the trigger cannot be created the email leaves at once, flagged. **Never send it
+    silently without the file.**
+  - A just-created request is searched only in the newest 16 MB of the log (`gatewayLogLines_(ids, maxBytes)` — the log is
+    ~30 MB / 32,000 lines in Dec 2026, and a line that is not there yet must not cost a read of the whole file on every
+    look); the export and the editor's `sendRequestEmail` (`wholeLog`) read all of it. `gatewayLogLines_` now also fails
+    with an error instead of looping when one line fills a whole 8 MB chunk.
+  - **Transport**: the file travels in the outbox row — `attach_name`, `attach_type`, `attach_sha256` (of its bytes),
+    `attach_b64`, `attach_b64_2`, `attach_b64_3` (base64, 45,000 characters per cell, **each cell starts with `b64:`** so
+    Sheets can never read a piece as a formula or a number). The sender (`mailerAttachment_`) joins, decodes, re-hashes and
+    **refuses the email (`failed`) on any mismatch** — it never leaves without the file it announces, nor with another
+    one. No new permission on either script. The columns are optional for the sender (`MAILER.needs` unchanged): an old
+    row, or an email queued without a file, is sent as before. `notifyOutbox_` adds missing columns at the END of an
+    existing tab (the live tab predates them).
+  - **Order of deployment: the sender first, then the app.** A sender that does not know the columns would send the
+    announcement without its attachment, silently.
+  - `newRequestEmail_(requestId, mode, me, now, log)`: no `log` argument → the email does not mention an execution log.
 - **`Email_Outbox`** (SCHEMA.data, in `UNCACHED_TABS_`, created on the first email): `email_id, queued_at, kind,
   request_id, mode, requested_by, to, cc, reply_to, subject, text, html, html_2, html_3` (the HTML is cut at 45,000
   characters per cell) `, status, attempts, attempt_at, sent_at, sent_by, error`. **The column names are the contract with
@@ -593,10 +637,12 @@ for real or only to himself.
   temporary folder for the same reason; `clasp create` also overwrites `appsscript.json` with a default manifest.)
   Still to do, by João: finops.automations needs edit access to the Data spreadsheet; signed in as it: Data sheet →
   Extensions → Apps Script → run `install` and approve. Until the sender runs, emails only queue (and expire after a day).
-- **Not verified on Google** (offline tests only — `test_notify.js`, 108 checks, app + sender on mocked services): that a
-  time trigger of a bound script works with the `spreadsheets.currentonly` scope, the look of the email in Gmail / Outlook,
-  the inline logo. The first test email (switch off) is the live check.
-- **A new email** = a template function returning `{subject, html, text, to, cc}` + `queueEmail_`. Reminders will need
+- **Not verified on Google** (offline tests only — `test_notify.js`, 177 checks since 14 Dec, app + sender on mocked
+  services): that a time trigger of a bound script works with the `spreadsheets.currentonly` scope, the look of the email
+  in Gmail / Outlook, the inline logo, the attachment as received, and **how long the gateway's log line really takes to
+  reach Drive** after an extraction (it decides how often an email is `waiting`). The first test email (switch off) is the
+  live check.
+- **A new email** = a template function returning `{subject, html, text, to, cc, attachment?}` + `queueEmail_`. Reminders will need
   their own time trigger in the app (deciding what to send) — the sender stays as it is.
 
 ## Roadmap / next

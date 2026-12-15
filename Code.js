@@ -102,6 +102,9 @@ function submitJob_(query, database, server) {
     query: query, request_id: requestId, app_id: APP_ID, output_name: requestId,
     server: server || 'finrec',          // 'finrec' (AIG_Nav_*) | 'pay' (PAY_DWH) — a db only runs on its own server
     database: database || DATABASE, evidence: true, contract_version: 1,
+    // The gateway also writes this job's audit entry as a file of its own, written once, in the
+    // auditors' drive ("Audit Data Extractions" / Audit Logs — gateway spec §7.1, 14 Dec 2026).
+    audit_log: true,
     description: 'Audit Request Manager enrichment', requested_by: Session.getActiveUser().getEmail()
   };
   sub_('Requests_Pending').createFile(requestId + '.json', JSON.stringify(job, null, 2), 'application/json');

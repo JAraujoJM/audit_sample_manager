@@ -96,6 +96,10 @@ var SCHEMA = {
     // on the row. The column names are the contract with that script. Created on the first email.
     Email_Outbox: ['email_id', 'queued_at', 'kind', 'request_id', 'mode', 'requested_by', 'to', 'cc', 'reply_to',
                    'subject', 'text', 'html', 'html_2', 'html_3',
-                   'status', 'attempts', 'attempt_at', 'sent_at', 'sent_by', 'error']
+                   'status', 'attempts', 'attempt_at', 'sent_at', 'sent_by', 'error',
+                   // One attachment (14 Dec 2026): base64, each cell 'b64:' + up to 45,000 characters, and the
+                   // SHA-256 of its bytes, which the sender checks before sending. An older tab gets these
+                   // columns at its END (notifyOutbox_) — the sender finds its columns by name.
+                   'attach_name', 'attach_type', 'attach_sha256', 'attach_b64', 'attach_b64_2', 'attach_b64_3']
   }
 };
