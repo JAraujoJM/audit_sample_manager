@@ -34,16 +34,21 @@ Also in this batch, shared with Flow C: the NAV document of a statement is now i
 
 **30 Nov 2026 — prod = @53 (promoted on João's go, commit `e7da6a3`):** the first email — a "new request"
 announcement sent from `finops.automations@jumia.com` (`Notify.js` + the separate sender `mailer/`; see "Emails" below).
-The sender script exists and holds its code (created and pushed 30 Nov), but `install` has not been run — until then
-emails only queue (and expire after a day). Promoted the same evening it reached `/dev`; whether `install` was run and a
-test email seen before that was not reported in these sessions — ask João, or run `emailOutboxStatus()`.
+The sender script was created and pushed 30 Nov. **João confirmed on 15 Dec 2026 that he ran `install` as
+finops.automations and that the emails arrive** (done outside these sessions, before the attachment existed).
 
-**15 Dec 2026 — prod = @54 (promoted on João's go, commit `f0de009`; built 14 Dec, sender script pushed first, then the
-app, then promoted the same morning — no run on `/dev` in between, the first real request is the live test):** three asks
+**15 Dec 2026 — prod = @55 (both promoted on João's go: @54 = commit `f0de009`, built 14 Dec, sender script pushed first,
+then the app; @55 = the creation TIME and the Export button, the same morning — no run on `/dev` in between either time,
+the first real request is the live test):** three asks
 from João — (1) the **creation date** of a request in the review and audit views (`reviewQueue` rows and
-`reviewDetail().request` carry `created_date` = `toDateStr_(created_at)`; client: a "Created" column between Period and Due
-in the request table, and "· created <date>" in the request header — both views share the renderers, so the reviewer sees
-it too; João's screenshot marking the exact spot did not reach the session, so the placement is a best guess to confirm);
+`reviewDetail().request` carry `created_utc` = `toUtcMinuteStr_(created_at)`, Assign.js: `yyyy-MM-dd HH:mm`; client: a
+"Created (UTC)" column between Period and Due in the request table, and "· created <date> <time> UTC" in the request
+header — both views share the renderers, so the reviewer sees it too). **With hours and minutes, in UTC, since 15 Dec**
+(João: the audit team should see that request, extraction and email happened at about the same time; UTC = the clock of
+the gateway's log, `timestamp_utc`; in prod since @55). `created_at` is stamped when the request is
+STORED (`persistRun_`), i.e. after its extractions: the log's times come seconds to minutes before it, more when a run
+timed out and was resumed. Same day: the audit view's **Export button sits on the right** of the header card
+(`margin-left:auto` — `.grow` has no rule outside `.line-head` / `.task-head` / `.task-foot`, so the old spacer did nothing);
 (2) **`audit_log: true`** on every gateway job (`submitJob_`); (3) the gateway's **execution log attached** to the
 "new request" email (see "Emails").
 
@@ -560,7 +565,7 @@ leading space to such text; it is applied in `logActivity` (every log line), to 
 a formula there could read any cell of the Data sheet and be served back to them. Notes of the reviewer / auditor are
 safe by their prefix. **Any new cell holding free text that the app does not prefix must go through `sheetText_`.**
 
-## Emails (30 Nov 2026 — in prod since @53, attachment since @54; sender script created, `install` by finops.automations not confirmed)
+## Emails (30 Nov 2026 — in prod since @53, attachment since @54; sender installed and working, per João on 15 Dec 2026)
 João's ask: emails and alerts, first step = announce a new request the moment it is created; sent from the team's service
 account `finops.automations@jumia.com` (a real account João can sign into); a switch in the New request window to send it
 for real or only to himself.
@@ -636,8 +641,9 @@ for real or only to himself.
   `clasp push --force` from inside `mailer/`** — only with that `.clasp.json` present: clasp 3 walks up to the parent
   folder's `.clasp.json`, so without it the command would push to the APP project. (The project was created from a
   temporary folder for the same reason; `clasp create` also overwrites `appsscript.json` with a default manifest.)
-  Still to do, by João: finops.automations needs edit access to the Data spreadsheet; signed in as it: Data sheet →
-  Extensions → Apps Script → run `install` and approve. Until the sender runs, emails only queue (and expire after a day).
+  Installed by João (confirmed 15 Dec 2026): signed in as finops.automations, Data sheet → Extensions → Apps Script →
+  `install`. A push of the sender needs no new `install` or approval as long as its permissions do not change (the
+  trigger runs the latest pushed code). If the sender ever stops, emails only queue (and expire after a day).
 - **Not verified on Google** (offline tests only — `test_notify.js`, 177 checks since 14 Dec, app + sender on mocked
   services): that a time trigger of a bound script works with the `spreadsheets.currentonly` scope, the look of the email
   in Gmail / Outlook, the inline logo, the attachment as received, and **how long the gateway's log line really takes to
@@ -653,8 +659,8 @@ for real or only to himself.
 - **Flow C first real run**: `setup()` (adds `Requests.stages_json`) → `seedFlowC()` → run the H1 2026 sample on
   the `/dev` deployment → check the gateway timings + the workbook → then promote to prod.
 - **Pilot** of Flows A/B continues in production.
-- **Emails**: the "new request" announcement is built (30 Nov 2026) in prod @53. To confirm with João: the sender
-  is installed as finops.automations and the first email arrived (sender, logo, layout in Gmail / Outlook). Next emails not built: reminders (default provisional:
+- **Emails**: the "new request" announcement is live and arriving (João, 15 Dec 2026). To confirm on the first request
+  after @54: the email carries `execution_log.jsonl`, and how long it waits for the gateway's log. Next emails not built: reminders (default provisional:
   due +1 week, daily, escalate at due date) and their time-driven trigger; task assigned / returned / ready for audit.
 - Possible next: refine Flow B after first real Q2 run (a column tweak may surface), or add a new flow
   (adding a flow = Flows/Periods/Routing rows + one module + register in Flows.js).

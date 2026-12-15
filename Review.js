@@ -80,7 +80,7 @@ function reviewQueue(stage) {
     return {
       request_id: r.request_id, title: r.title, period: r.period, status: r.status,
       request_ref: r.request_ref || '', due_date: toDateStr_(r.due_date, tz),
-      created_at: r.created_at, created_date: toDateStr_(r.created_at, tz),
+      created_at: r.created_at, created_utc: toUtcMinuteStr_(r.created_at),
       lineCount: rl.length, pendingCount: pending, progress: progressOf_(rl),
       taskCount: ra.length, taskProgress: progressOf_(ra)
     };
@@ -152,7 +152,7 @@ function reviewDetail(requestId, stage) {
       };
     });
   var out = { request: slimRequest_(req), stage: stage, actionable: STAGE_STATUS[stage], lines: lines };
-  out.request.created_date = toDateStr_(req.created_at, tz);      // shown in the header of the review / audit view
+  out.request.created_utc = toUtcMinuteStr_(req.created_at);      // shown in the header of the review / audit view
   // Audit view: the request's audit folder (AuditFolder.js), for the people it is shared with —
   // its link and whether it is up to date, without clicking Export again.
   if (stage === 'audit') { try { out.export_folder = afInfoForViewer_(req, me, t); } catch (e) { out.export_folder = null; } }

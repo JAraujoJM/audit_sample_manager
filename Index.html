@@ -1552,7 +1552,7 @@
       return '<tr>'
         +'<td class="mono">'+esc(r.request_ref||'—')+'</td>'
         +'<td>'+esc(r.period||'—')+'</td>'
-        +'<td>'+esc(r.created_date||'—')+'</td>'
+        +'<td style="white-space:nowrap">'+esc(r.created_utc||'—')+'</td>'
         +'<td>'+esc(r.due_date||'—')+'</td>'
         +'<td>'+pend+'</td>'
         +'<td>'+miniProgress(r.progress, r.lineCount, r.taskProgress, r.taskCount)+'</td>'
@@ -1561,7 +1561,7 @@
     }).join('');
     var legendHtml = progLegend_(reqs);
     wrap.innerHTML='<div class="card" style="overflow-x:auto">'+legendHtml+'<table class="req-table"><thead><tr>'
-      +'<th>PBC ref</th><th>Period</th><th>Created</th><th>Due</th><th>Pending</th><th>Progress</th><th>Actions</th>'
+      +'<th>PBC ref</th><th>Period</th><th title="When the request was created in the app, in UTC — the same clock as the SQL gateway\'s execution log">Created (UTC)</th><th>Due</th><th>Pending</th><th>Progress</th><th>Actions</th>'
       +'</tr></thead><tbody>'+rows+'</tbody></table></div>';
     Array.prototype.forEach.call(wrap.querySelectorAll('.stage-open'), function(b){ b.addEventListener('click', function(){ openStageDetail(stage, b.dataset.id); }); });
   }
@@ -1604,9 +1604,8 @@
     var head='<div class="card"><div class="row" style="align-items:flex-start; gap:10px">'
       +'<div><h2 style="font-size:16px;margin:0 0 2px">'+esc(d.request.title)+'</h2>'
       +'<p class="sub" style="margin:0">'+esc(d.request.period||'')+' · '+lines.length+' samples'+(isB?(' · '+totalTasks+' tasks'):'')
-        +(d.request.created_date?(' · created '+esc(d.request.created_date)):'')+'</p></div>'
-      +'<span class="grow"></span>'
-      +(stage==='audit'?'<button class="btn primary sm" id="auditExportBtn" title="The request\'s audit folder in Drive: the Excel summary and the evidence of every task the reviewer has approved. One folder, shared with you and kept up to date automatically.">Export</button>':'')
+        +(d.request.created_utc?(' · created '+esc(d.request.created_utc)+(/\d:\d\d$/.test(d.request.created_utc)?' UTC':'')):'')+'</p></div>'
+      +(stage==='audit'?'<button class="btn primary sm" id="auditExportBtn" style="margin-left:auto" title="The request\'s audit folder in Drive: the Excel summary and the evidence of every task the reviewer has approved. One folder, shared with you and kept up to date automatically.">Export</button>':'')
       +'</div></div>';
     var toggle='<div class="row" style="margin-bottom:12px; gap:0; align-items:center">'
       +'<label class="switch"><input type="checkbox" class="pending-toggle"'+(pendingOnly?' checked':'')+'><span class="sw-track"><span class="sw-knob"></span></span></label>'

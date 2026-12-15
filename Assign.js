@@ -140,6 +140,18 @@ function logAssignedTasks_(requestId, moves) {
 
 /** Normalise a date cell to a 'yyyy-MM-dd' string. Handles both raw Date cells
  * and the ISO strings readObjects_ now produces (keeps just the date part). */
+/**
+ * When a row was created, to the minute, in UTC: 'yyyy-MM-dd HH:mm' (the screen adds "UTC").
+ * UTC on purpose: the SQL gateway's execution log is in UTC (timestamp_utc), so an auditor can set
+ * the two side by side whatever country they sit in. A value that holds only a date stays a date.
+ */
+function toUtcMinuteStr_(v) {
+  var s = v == null ? '' : String(v).trim();
+  if (!(v instanceof Date) && /^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  var d = v instanceof Date ? v : new Date(s);
+  if (!s || isNaN(d.getTime())) return toDateStr_(v, 'UTC');
+  return d.toISOString().slice(0, 16).replace('T', ' ');
+}
 function toDateStr_(v, tz) {
   if (v instanceof Date) return Utilities.formatDate(v, tz, 'yyyy-MM-dd');
   var s = v == null ? '' : String(v);
