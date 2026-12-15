@@ -38,7 +38,8 @@ The sender script exists and holds its code (created and pushed 30 Nov), but `in
 emails only queue (and expire after a day). Promoted the same evening it reached `/dev`; whether `install` was run and a
 test email seen before that was not reported in these sessions — ask João, or run `emailOutboxStatus()`.
 
-**14 Dec 2026 — built locally, NOT pushed (prod still @53; update this line when it is pushed / promoted):** three asks
+**15 Dec 2026 — prod = @54 (promoted on João's go, commit `f0de009`; built 14 Dec, sender script pushed first, then the
+app, then promoted the same morning — no run on `/dev` in between, the first real request is the live test):** three asks
 from João — (1) the **creation date** of a request in the review and audit views (`reviewQueue` rows and
 `reviewDetail().request` carry `created_date` = `toDateStr_(created_at)`; client: a "Created" column between Period and Due
 in the request table, and "· created <date>" in the request header — both views share the renderers, so the reviewer sees
@@ -559,7 +560,7 @@ leading space to such text; it is applied in `logActivity` (every log line), to 
 a formula there could read any cell of the Data sheet and be served back to them. Notes of the reviewer / auditor are
 safe by their prefix. **Any new cell holding free text that the app does not prefix must go through `sheetText_`.**
 
-## Emails (30 Nov 2026 — in prod @53; sender script created, `install` by finops.automations not confirmed)
+## Emails (30 Nov 2026 — in prod since @53, attachment since @54; sender script created, `install` by finops.automations not confirmed)
 João's ask: emails and alerts, first step = announce a new request the moment it is created; sent from the team's service
 account `finops.automations@jumia.com` (a real account João can sign into); a switch in the New request window to send it
 for real or only to himself.
